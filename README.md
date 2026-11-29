@@ -162,7 +162,7 @@ $$\underbrace{\text{0xAA 0x55}}_{2\text{ B (Magic)}} + \underbrace{\text{Flag}}_
 | `command/status` | `linker` $\rightarrow$ `web-ui` | JSON | ARQ durumu, giden `wire_hex`, C sembolik `frame_info` (`dest_name`, `class_name`, `command_name`) ve `ERROR_NO_HARDWARE` |
 | `telemetry/hardware`| `linker` $\rightarrow$ `web-ui` | JSON | Canlı LoRa USB bağlantı durumu (`connected`, `port`, `baud`, `mode`, `error`) |
 | `telemetry/system` | `decoder` $\rightarrow$ `web-ui` | JSON | `PING/PONG` (RTT), `HEARTBEAT` (State), `GET_NODE_INFO` (`hw_type_name` dahil), `SUBSCRIBE` yanıtları |
-| `telemetry/traction` | `decoder` $\rightarrow$ `web-ui` | JSON | Hız (`m/s`), motor akımı (`A`), invertör/motor sıcaklıkları (`°C`), vites ve patinaj |
+| `telemetry/traction` | `decoder` $\rightarrow$ `web-ui` | JSON | Hız (`m/s`), motor akımı (`A`), invertör/motor sıcaklıkları (`°C`) ve patinaj |
 | `telemetry/steering` | `decoder` $\rightarrow$ `web-ui` | JSON | Direksiyon açısı (`deg`), motor akımı/sıcaklığı, şasi yaw rate (`deg/s`) |
 | `telemetry/brake` | `decoder` $\rightarrow$ `web-ui` | JSON | Fren pozisyonu (`mm`), kuvvet (`N`), boyuna ivme (`m/s²`), EPB durumu |
 | `telemetry/bms/main` | `decoder` $\rightarrow$ `web-ui` | JSON | Ana batarya (`0x20`) durum, hücre voltaj, sıcaklık ve balans listeleri |

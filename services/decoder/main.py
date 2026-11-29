@@ -193,7 +193,6 @@ def decode_traction(frame: UniversalDeosFrame) -> Dict[str, Any]:
     if cmd == TractionCommand.STATUS and len(payload) >= 8:
         padded = payload if len(payload) >= TractionStatusPayload.byte_size() else payload.ljust(TractionStatusPayload.byte_size(), b"\x00")
         s = TractionStatusPayload.from_bytes(padded)
-        gear = s.current_gear if len(payload) >= 9 else None
         slip = s.wheel_slip_state if len(payload) >= 10 else None
 
         return {
@@ -203,7 +202,6 @@ def decode_traction(frame: UniversalDeosFrame) -> Dict[str, Any]:
             "motor_current_a": to_physical(s.motor_current, 0.1, decimals=1),
             "inverter_temp_c": to_physical(s.inverter_temp, 0.1, decimals=1),
             "motor_temp_c": to_physical(s.motor_temp, 0.1, decimals=1),
-            "gear": gear,
             "wheel_slip": slip,
         }
 

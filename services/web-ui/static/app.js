@@ -543,16 +543,6 @@ function sendSetSpeed() {
     });
 }
 
-function sendSetGear(gear) {
-    postCommand({
-        destination: 0x10,
-        service: 0x01,
-        command: 0x04,
-        ack: true,
-        params: { target_gear: gear },
-    });
-}
-
 function sendSetAngle() {
     const ang = parseFloat(document.getElementById("targetAngleInput").value);
     postCommand({

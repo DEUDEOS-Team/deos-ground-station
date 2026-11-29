@@ -189,7 +189,8 @@ class TestEncoderDecoderSymmetry(unittest.TestCase):
         self.assertEqual(decoded["motor_current_a"], 15.0)
         self.assertEqual(decoded["inverter_temp_c"], 42.0)
         self.assertEqual(decoded["motor_temp_c"], 55.0)
-        self.assertEqual(decoded["gear"], 1)
+        self.assertNotIn("gear", decoded)
+        self.assertEqual(decoded["wheel_slip"], 0)
 
     def test_bms_list_streaming_assembly(self):
         # Reset accumulator for BMS Main (0x20)

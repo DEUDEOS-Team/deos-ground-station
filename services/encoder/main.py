@@ -48,7 +48,6 @@ from deos_core import (
     SystemModePayload,
     SystemStatePayload,
     TractionCommand,
-    TractionGearPayload,
     TractionTargetPayload,
     TractionTorqueLimitPayload,
     UniversalDeosFrame,
@@ -161,9 +160,6 @@ def pack_payload(service: int, command: int, params: Dict[str, Any]) -> bytes:
             ).to_bytes()
         elif command == TractionCommand.GET_STATUS:
             return b""
-        elif command == TractionCommand.SET_GEAR:
-            gear_val = int(params.get("target_gear", params.get("gear", 0))) & 0xFF
-            return TractionGearPayload(gear=gear_val).to_bytes()
         elif command == TractionCommand.SET_TORQUE_LIMIT:
             torque = float(params.get("dynamic_torque_limit", params.get("torque_limit", 100.0)))
             return TractionTorqueLimitPayload(

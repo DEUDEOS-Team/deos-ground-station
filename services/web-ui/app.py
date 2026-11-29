@@ -267,7 +267,7 @@ async def get_registry():
 
     commands_map = {
         "SYSTEM": [{"id": c.value, "name": c.name} for c in SystemCommand],
-        "TRACTION": [{"id": c.value, "name": c.name} for c in TractionCommand],
+        "TRACTION": [{"id": c.value, "name": c.name} for c in TractionCommand if c != TractionCommand.SET_GEAR],
         "STEERING": [{"id": c.value, "name": c.name} for c in SteeringCommand],
         "BRAKE": [{"id": c.value, "name": c.name} for c in BrakeCommand],
         "BMS": [{"id": c.value, "name": c.name} for c in BmsCommand],

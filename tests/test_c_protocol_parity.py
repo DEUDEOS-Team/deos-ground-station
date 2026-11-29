@@ -445,7 +445,7 @@ int main(void) {
         self.assertEqual(tr_dec["speed_mps"], 14.5)
         self.assertEqual(tr_dec["motor_current_a"], 23.5)
         self.assertEqual(tr_dec["motor_temp_c"], -5.0)
-        self.assertEqual(tr_dec["gear"], 1)
+        self.assertNotIn("gear", tr_dec)
         self.assertEqual(tr_dec["wheel_slip"], 1)
 
         st_dec = decoder_mod.decode_steering(UniversalDeosFrame.decode(frames["STEERING"]))
