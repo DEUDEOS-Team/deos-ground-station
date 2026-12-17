@@ -9,6 +9,7 @@ Verifies:
 - Subscription engine (SUBSCRIBE 6B, RESPONSE 5B, 0xFFFF On-Change)
 """
 
+import json
 import unittest
 import sys
 import os
@@ -21,7 +22,11 @@ from pydantic import ValidationError
 
 from deos_core import (
     NodeId,
+    MessageClass,
+    Mode,
+    ResultCode,
     ServiceId,
+    State,
     SystemCommand,
     TractionCommand,
     SteeringCommand,
@@ -451,6 +456,412 @@ class TestEncoderDecoderSymmetry(unittest.TestCase):
         self.assertEqual(decoded["accel_mps2"], {"x": -1.25, "y": 0.45, "z": 9.81})
         self.assertEqual(decoded["gyro_deg_s"], {"x": -2.5, "y": 0.15, "z": 12.34})
         self.assertEqual(decoded["mag_ut"], {"x": -320.0, "y": 410.0, "z": 180.0})
+
+    def test_message_class_separation_for_system_and_config(self):
+        # 1. GET_STATE REQUEST (0 bytes) must decode as state_request, NOT state_response / INIT
+        f_get_state_req = UniversalDeosFrame(
+            destination=NodeId.BMS_AUX,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_STATE,
+            sequence=16,
+            payload=b"",
+        )
+        d_req = decoder_mod.decode_system(f_get_state_req)
+        self.assertEqual(d_req["type"], "state_request")
+        self.assertNotIn("state", d_req)
+        self.assertEqual(d_req["source"], int(NodeId.MAIN_STM32))
+        self.assertEqual(d_req["destination"], int(NodeId.BMS_AUX))
+        self.assertEqual(d_req["message_class"], int(MessageClass.REQUEST))
+
+        # GET_STATE RESPONSE (1 byte) decodes as state_response
+        f_get_state_resp = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_STATE,
+            sequence=17,
+            payload=bytes([State.ACTIVE]),
+        )
+        d_resp = decoder_mod.decode_system(f_get_state_resp)
+        self.assertEqual(d_resp["type"], "state_response")
+        self.assertEqual(d_resp["state_name"], "ACTIVE")
+
+        # 2. SET_STATE COMMAND vs RESPONSE
+        f_set_state_cmd = UniversalDeosFrame(
+            destination=NodeId.MAIN_STM32,
+            source=NodeId.GROUND_CONTROL,
+            priority=0x01,
+            message_class=MessageClass.COMMAND,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.SET_STATE,
+            sequence=18,
+            payload=bytes([State.READY]),
+        )
+        d_set_cmd = decoder_mod.decode_system(f_set_state_cmd)
+        self.assertEqual(d_set_cmd["type"], "set_state_command")
+        self.assertEqual(d_set_cmd["target_state"], int(State.READY))
+        self.assertEqual(d_set_cmd["target_state_name"], "READY")
+
+        # 3. GET_MODE / SET_MODE REQUEST/COMMAND vs RESPONSE
+        f_get_mode_req = UniversalDeosFrame(
+            destination=NodeId.MAIN_STM32,
+            source=NodeId.GROUND_CONTROL,
+            priority=0x05,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_MODE,
+            sequence=19,
+            payload=b"",
+        )
+        self.assertEqual(decoder_mod.decode_system(f_get_mode_req)["type"], "mode_request")
+
+        f_set_mode_cmd = UniversalDeosFrame(
+            destination=NodeId.MAIN_STM32,
+            source=NodeId.GROUND_CONTROL,
+            priority=0x01,
+            message_class=MessageClass.COMMAND,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.SET_MODE,
+            sequence=20,
+            payload=bytes([Mode.AUTONOMOUS]),
+        )
+        d_set_mode = decoder_mod.decode_system(f_set_mode_cmd)
+        self.assertEqual(d_set_mode["type"], "set_mode_command")
+        self.assertEqual(d_set_mode["target_mode_name"], "AUTONOMOUS")
+
+        f_mode_resp = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_MODE,
+            sequence=21,
+            payload=bytes([Mode.AUTONOMOUS]),
+        )
+        d_mode_resp = decoder_mod.decode_system(f_mode_resp)
+        self.assertEqual(d_mode_resp["type"], "mode_response")
+        self.assertEqual(d_mode_resp["mode_name"], "AUTONOMOUS")
+
+        # 4. SUBSCRIBE REQUEST (6B) vs RESPONSE (5B)
+        f_sub_req = UniversalDeosFrame(
+            destination=NodeId.IMU,
+            source=NodeId.DIAG_TOOL,
+            priority=0x05,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.SUBSCRIBE,
+            sequence=22,
+            payload=struct.pack("<BBHH", ServiceId.SENSORS, SensorsCommand.IMU_DATA, 100, 10),
+        )
+        d_sub_req = decoder_mod.decode_system(f_sub_req)
+        self.assertEqual(d_sub_req["type"], "subscribe_request")
+        self.assertEqual(d_sub_req["target_service"], int(ServiceId.SENSORS))
+        self.assertEqual(d_sub_req["target_command"], int(SensorsCommand.IMU_DATA))
+        self.assertEqual(d_sub_req["interval_ms"], 100)
+        self.assertEqual(d_sub_req["lease_ttl_s"], 10)
+        self.assertNotIn("result_code", d_sub_req)
+
+        # 5. UNSUBSCRIBE REQUEST (2B) vs RESPONSE (1B)
+        f_unsub_req = UniversalDeosFrame(
+            destination=NodeId.IMU,
+            source=NodeId.DIAG_TOOL,
+            priority=0x05,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.UNSUBSCRIBE,
+            sequence=23,
+            payload=struct.pack("<BB", ServiceId.SENSORS, SensorsCommand.IMU_DATA),
+        )
+        d_unsub_req = decoder_mod.decode_system(f_unsub_req)
+        self.assertEqual(d_unsub_req["type"], "unsubscribe_request")
+        self.assertEqual(d_unsub_req["target_service"], int(ServiceId.SENSORS))
+        self.assertEqual(d_unsub_req["target_command"], int(SensorsCommand.IMU_DATA))
+
+        f_unsub_resp = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.IMU,
+            priority=0x05,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.UNSUBSCRIBE,
+            sequence=24,
+            payload=bytes([ResultCode.SUCCESS]),
+        )
+        d_unsub_resp = decoder_mod.decode_system(f_unsub_resp)
+        self.assertEqual(d_unsub_resp["type"], "unsubscribe_response")
+        self.assertEqual(d_unsub_resp["result_name"], "SUCCESS")
+
+        # 6. CONFIG REQUEST/CONFIG vs RESPONSE separation
+        f_get_param_req = UniversalDeosFrame(
+            destination=NodeId.STEERING,
+            source=NodeId.DIAG_TOOL,
+            priority=0x04,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.STEERING,
+            command=ConfigCommand.GET_PARAMETER,
+            sequence=25,
+            payload=struct.pack("<H", 0x0001),
+        )
+        d_gp_req = decoder_mod.decode_config(f_get_param_req)
+        self.assertEqual(d_gp_req["type"], "get_parameter_request")
+        self.assertEqual(d_gp_req["name"], "PID_KP")
+
+        f_set_param_cmd = UniversalDeosFrame(
+            destination=NodeId.STEERING,
+            source=NodeId.DIAG_TOOL,
+            priority=0x04,
+            message_class=MessageClass.CONFIG,
+            service=ServiceId.STEERING,
+            command=ConfigCommand.SET_PARAMETER,
+            sequence=26,
+            payload=struct.pack("<HH", 0x0001, 250),
+        )
+        d_sp_cmd = decoder_mod.decode_config(f_set_param_cmd)
+        self.assertEqual(d_sp_cmd["type"], "set_parameter_command")
+        self.assertEqual(d_sp_cmd["value"], 2.5)
+        self.assertNotIn("result_code", d_sp_cmd)
+
+        f_save_cmd = UniversalDeosFrame(
+            destination=NodeId.STEERING,
+            source=NodeId.DIAG_TOOL,
+            priority=0x04,
+            message_class=MessageClass.CONFIG,
+            service=ServiceId.STEERING,
+            command=ConfigCommand.SAVE_PARAMETERS,
+            sequence=27,
+            payload=b"",
+        )
+        self.assertEqual(decoder_mod.decode_config(f_save_cmd)["type"], "save_parameters_command")
+
+        f_restore_cmd = UniversalDeosFrame(
+            destination=NodeId.STEERING,
+            source=NodeId.DIAG_TOOL,
+            priority=0x04,
+            message_class=MessageClass.CONFIG,
+            service=ServiceId.STEERING,
+            command=ConfigCommand.RESTORE_DEFAULTS,
+            sequence=28,
+            payload=b"",
+        )
+        self.assertEqual(decoder_mod.decode_config(f_restore_cmd)["type"], "restore_defaults_command")
+
+        f_restore_resp = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.STEERING,
+            priority=0x04,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.STEERING,
+            command=ConfigCommand.RESTORE_DEFAULTS,
+            sequence=29,
+            payload=bytes([ResultCode.SUCCESS]),
+        )
+        d_restore_resp = decoder_mod.decode_config(f_restore_resp)
+        self.assertEqual(d_restore_resp["type"], "restore_defaults_response")
+        self.assertEqual(d_restore_resp["result_name"], "SUCCESS")
+
+    def test_on_message_bus_trace_vs_strict_telemetry_filtering(self):
+        published = []
+
+        class FakeMqttClient:
+            def publish(self, topic, payload):
+                published.append((topic, json.loads(payload)))
+
+        class FakeMsg:
+            def __init__(self, frame):
+                self.topic = "lora/rx/frame"
+                self.payload = frame.encode(layout="UNIVERSAL_9B")
+
+        client = FakeMqttClient()
+
+        # A. Foreign STATUS (IMU -> DIAG_TOOL 0xF0) -> bus/trace ONLY, never telemetry/*
+        imu_to_diag = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.IMU,
+            priority=0x03,
+            message_class=MessageClass.STATUS,
+            service=ServiceId.SENSORS,
+            command=SensorsCommand.IMU_DATA,
+            sequence=1,
+            payload=SensorImuPayload(10, 20, 981, 0, 0, 0, 0, 0, 0).to_bytes(),
+        )
+        decoder_mod.on_message(client, None, FakeMsg(imu_to_diag))
+
+        # B. Foreign RESPONSE (IMU -> DIAG_TOOL 0xF0 SUBSCRIBE) -> bus/trace ONLY
+        sub_resp_to_diag = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.IMU,
+            priority=0x05,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.SUBSCRIBE,
+            sequence=2,
+            payload=struct.pack("<BBBH", 0, ServiceId.SENSORS, SensorsCommand.IMU_DATA, 100),
+        )
+        decoder_mod.on_message(client, None, FakeMsg(sub_resp_to_diag))
+
+        # C. Outgoing REQUEST mirrored onto bus even if GCS-related (MAIN_STM32 -> BMS_AUX GET_STATE) -> bus/trace ONLY
+        get_state_req = UniversalDeosFrame(
+            destination=NodeId.BMS_AUX,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.REQUEST,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_STATE,
+            sequence=3,
+            payload=b"",
+        )
+        decoder_mod.on_message(client, None, FakeMsg(get_state_req))
+
+        # Verify zero leaks to telemetry/* so far, and 3 enriched events in bus/trace
+        telemetry_so_far = [p for p in published if p[0].startswith("telemetry/")]
+        self.assertEqual(telemetry_so_far, [])
+        bus_traces = [p[1] for p in published if p[0] == "bus/trace"]
+        self.assertEqual(len(bus_traces), 3)
+        for ev in bus_traces:
+            for key in (
+                "source", "source_name", "destination", "destination_name",
+                "message_class", "class_name", "service", "service_name",
+                "command", "command_name", "sequence",
+            ):
+                self.assertIn(key, ev)
+        self.assertEqual(bus_traces[2]["type"], "state_request")
+
+        # D. GCS-destined incoming RESPONSE -> both bus/trace AND telemetry/system
+        published.clear()
+        gcs_state_resp = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.GET_STATE,
+            sequence=4,
+            payload=bytes([State.ACTIVE]),
+        )
+        decoder_mod.on_message(client, None, FakeMsg(gcs_state_resp))
+        self.assertEqual([p[0] for p in published], ["bus/trace", "telemetry/system"])
+
+        # E. GLOBAL_BROADCAST incoming NETWORK heartbeat -> both bus/trace AND telemetry/system
+        published.clear()
+        bcast_hb = UniversalDeosFrame(
+            destination=NodeId.GLOBAL_BROADCAST,
+            source=NodeId.MAIN_STM32,
+            priority=0x05,
+            message_class=MessageClass.NETWORK,
+            service=ServiceId.SYSTEM,
+            command=SystemCommand.HEARTBEAT,
+            sequence=5,
+            payload=bytes([State.READY]),
+        )
+        decoder_mod.on_message(client, None, FakeMsg(bcast_hb))
+        self.assertEqual([p[0] for p in published], ["bus/trace", "telemetry/system"])
+        self.assertEqual(published[1][1]["state_name"], "READY")
+
+    def test_accumulator_isolation_from_diag_tool_traffic(self):
+        # 1. Start GCS-bound BMS cell stream for BMS_MAIN (0x20)
+        decoder_mod.cell_voltages_acc[NodeId.BMS_MAIN].clear()
+        gcs_cell_1 = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.BMS_MAIN,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.BMS,
+            command=BmsCommand.CELL_VOLTAGE,
+            sequence=1,
+            payload=struct.pack("<BH", 1, 3700),
+        )
+        decoder_mod.decode_bms(gcs_cell_1)
+        self.assertEqual(decoder_mod.cell_voltages_acc[NodeId.BMS_MAIN], {1: 3.7})
+
+        # Interleave DIAG_TOOL (0xF0) cell item + END_OF_LIST from the same source node
+        diag_cell = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.BMS_MAIN,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.BMS,
+            command=BmsCommand.CELL_VOLTAGE,
+            sequence=2,
+            payload=struct.pack("<BH", 99, 4100),
+        )
+        decoder_mod.decode_bms(diag_cell)
+        diag_end = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.BMS_MAIN,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.BMS,
+            command=BmsCommand.CELL_VOLTAGE,
+            sequence=3,
+            payload=struct.pack("<BH", END_OF_LIST, 0),
+        )
+        ev_diag_end = decoder_mod.decode_bms(diag_end)
+        self.assertEqual(ev_diag_end[0]["type"], "cell_voltages_end")
+
+        # GCS accumulator must NOT have cell 99 and must NOT have been cleared!
+        self.assertEqual(decoder_mod.cell_voltages_acc[NodeId.BMS_MAIN], {1: 3.7})
+
+        # Finish GCS stream
+        gcs_end = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.BMS_MAIN,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.BMS,
+            command=BmsCommand.CELL_VOLTAGE,
+            sequence=4,
+            payload=struct.pack("<BH", END_OF_LIST, 0),
+        )
+        ev_gcs_end = decoder_mod.decode_bms(gcs_end)
+        self.assertEqual(ev_gcs_end[0]["type"], "cell_voltages_complete")
+        self.assertEqual(ev_gcs_end[0]["cells"], [{"index": 1, "voltage_v": 3.7}])
+
+        # 2. Same isolation test for Diagnostic fault streaming
+        decoder_mod.faults_acc[NodeId.STEERING].clear()
+        gcs_f1 = UniversalDeosFrame(
+            destination=NodeId.GROUND_CONTROL,
+            source=NodeId.STEERING,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.DIAGNOSTIC,
+            command=DiagnosticCommand.GET_FAULTS,
+            sequence=10,
+            payload=struct.pack("<HBBHI", 0x0100, 4, 1, 1, 1000),
+        )
+        decoder_mod.decode_diagnostic(gcs_f1)
+        self.assertEqual(len(decoder_mod.faults_acc[NodeId.STEERING]), 1)
+
+        diag_f1 = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.STEERING,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.DIAGNOSTIC,
+            command=DiagnosticCommand.GET_FAULTS,
+            sequence=11,
+            payload=struct.pack("<HBBHI", 0x0101, 2, 1, 2, 2000),
+        )
+        decoder_mod.decode_diagnostic(diag_f1)
+        diag_f_end = UniversalDeosFrame(
+            destination=NodeId.DIAG_TOOL,
+            source=NodeId.STEERING,
+            priority=0x03,
+            message_class=MessageClass.RESPONSE,
+            service=ServiceId.DIAGNOSTIC,
+            command=DiagnosticCommand.GET_FAULTS,
+            sequence=12,
+            payload=struct.pack("<HBBHI", END_OF_FAULT_LIST, 0, 0, 0, 0),
+        )
+        ev_diag_f_end = decoder_mod.decode_diagnostic(diag_f_end)
+        self.assertEqual(ev_diag_f_end[0]["type"], "faults_end")
+        self.assertEqual(len(decoder_mod.faults_acc[NodeId.STEERING]), 1)
+        self.assertEqual(decoder_mod.faults_acc[NodeId.STEERING][0]["fault_id"], 0x0100)
 
 
 if __name__ == "__main__":

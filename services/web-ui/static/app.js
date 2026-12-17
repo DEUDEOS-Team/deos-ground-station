@@ -137,14 +137,17 @@ function handleIncomingEvent(topic, data) {
         return;
     }
 
+    if (topic === "bus/trace") {
+        logPacket(topic, data);
+        return;
+    }
+
     if (topic === "system/nodes_snapshot") {
         if (Array.isArray(data)) {
             applyNodesSnapshot(data);
         }
         return;
     }
-
-    logPacket(topic, data);
 
     // Auto-detect: If any vehicle telemetry packet arrives over LoRa, transceiver is undeniably connected!
     if (topic.startsWith("telemetry/")) {
@@ -167,6 +170,7 @@ function handleIncomingEvent(topic, data) {
 
     // 0.1 COMMAND STATUS (ARQ & Hardware Errors)
     if (topic === "command/status") {
+        logPacket(topic, data);
         if (data.status === "ERROR_NO_HARDWARE") {
             const resBox = document.getElementById("pingResultBox");
             if (resBox) {
@@ -272,7 +276,8 @@ function handleIncomingEvent(topic, data) {
             banner.className = "alert alert-success py-2 small";
             banner.innerHTML = `<i class="fa-solid fa-circle-check me-2"></i> Stream complete: Received ${data.total_faults} faults (Terminated by <code>0x0000 END_OF_FAULT_LIST</code>).`;
         } else if (data.type === "clear_faults_response") {
-            alert(`CLEAR_FAULTS response: Result=${data.result_name || data.result_code}`);
+            const variant = data.result_code === 0 ? "success" : "warning";
+            showToast("CLEAR_FAULTS", `Result=${data.result_name || data.result_code}`, variant);
             document.getElementById("faultsTableBody").innerHTML = '<tr><td colspan="7" class="text-success text-center">Faults cleared successfully.</td></tr>';
         }
     }
@@ -292,13 +297,60 @@ function handleIncomingEvent(topic, data) {
         if (data.type === "parameter_value") {
             if (data.value !== null && data.value !== undefined) {
                 document.getElementById("paramValueInput").value = data.value;
-                alert(`Read ${data.name}: ${data.value} ${data.unit}`);
+                showToast("Parameter Read", `${data.name}: ${data.value} ${data.unit || ""}`.trim(), "info");
             }
         } else if (data.type === "set_parameter_response") {
-            alert(`SET Parameter Result: ${data.result_name}`);
+            const variant = data.result_code === 0 ? "success" : "danger";
+            showToast("SET Parameter", `Result: ${data.result_name || data.result_code}`, variant);
         } else if (data.type === "save_parameters_response") {
-            alert(`SAVE Parameters Result: ${data.result_name}`);
+            const variant = data.result_code === 0 ? "success" : "danger";
+            showToast("SAVE Parameters", `Result: ${data.result_name || data.result_code}`, variant);
+        } else if (data.type === "restore_defaults_response") {
+            const variant = data.result_code === 0 ? "success" : "danger";
+            showToast("RESTORE Defaults", `Result: ${data.result_name || data.result_code}`, variant);
         }
+    }
+}
+
+function showToast(title, message, variant = "info") {
+    const container = document.getElementById("toastContainer");
+    if (!container) return;
+
+    const borderMap = {
+        success: "border-success",
+        danger: "border-danger",
+        warning: "border-warning",
+        info: "border-info",
+    };
+    const textMap = {
+        success: "text-success",
+        danger: "text-danger",
+        warning: "text-warning",
+        info: "text-info",
+    };
+    const borderClass = borderMap[variant] || "border-info";
+    const titleClass = textMap[variant] || "text-info";
+
+    const toastEl = document.createElement("div");
+    toastEl.className = `toast align-items-center bg-dark text-light border ${borderClass}`;
+    toastEl.setAttribute("role", "status");
+    toastEl.setAttribute("aria-live", "polite");
+    toastEl.setAttribute("aria-atomic", "true");
+    toastEl.innerHTML = `
+        <div class="toast-header bg-black text-light border-bottom border-secondary">
+            <strong class="me-auto ${titleClass}">${escapeHtml(title)}</strong>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+        <div class="toast-body small">${escapeHtml(message)}</div>
+    `;
+
+    container.appendChild(toastEl);
+    if (typeof bootstrap !== "undefined" && bootstrap.Toast) {
+        const instance = new bootstrap.Toast(toastEl, { autohide: true, delay: 4000 });
+        toastEl.addEventListener("hidden.bs.toast", () => toastEl.remove());
+        instance.show();
+    } else {
+        setTimeout(() => toastEl.remove(), 4000);
     }
 }
 
@@ -848,7 +900,12 @@ function sendSubscribeRequest() {
 }
 
 function handleSubscribeResponse(data) {
-    alert(`SUBSCRIBE Response: Result=${data.result_name} | Assigned Interval=${data.actual_interval_ms} ms`);
+    const variant = data.result_code === 0 ? "success" : "danger";
+    showToast(
+        "SUBSCRIBE Response",
+        `Result=${data.result_name || data.result_code} | Assigned Interval=${data.actual_interval_ms} ms`,
+        variant
+    );
     if (data.result_code === 0) {
         activeSubscriptions.push({
             node: data.source,

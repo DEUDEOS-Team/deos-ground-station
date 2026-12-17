@@ -70,7 +70,8 @@ def on_mqtt_connect(client, userdata, flags, rc, properties=None):
         logger.info("Web UI connected to MQTT broker at %s:%d", MQTT_BROKER, MQTT_PORT)
         client.subscribe("telemetry/#")
         client.subscribe("command/status")
-        logger.info("Subscribed to telemetry/# and command/status")
+        client.subscribe("bus/trace")
+        logger.info("Subscribed to telemetry/#, command/status, bus/trace")
     else:
         logger.error("Failed to connect to broker, rc=%d", rc)
 
