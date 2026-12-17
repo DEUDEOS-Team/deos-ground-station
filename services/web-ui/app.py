@@ -195,10 +195,106 @@ async def websocket_endpoint(websocket: WebSocket):
         logger.info("WebSocket client disconnected (%d active)", len(connected_websockets))
 
 
+def _default_hardware_status() -> Dict[str, Any]:
+    return {
+        "connected": False,
+        "port": None,
+        "baud": 115200,
+        "mode": "UNKNOWN",
+        "selection_mode": "AUTO",
+        "selected_port": None,
+        "available_ports": [],
+    }
+
+
+def _is_valid_port_path(port: Any) -> bool:
+    if not isinstance(port, str) or not port or ".." in port:
+        return False
+    if not (port.startswith("/dev/tty") or port.startswith("/dev/rfcomm")):
+        return False
+    return all(ch.isprintable() and not ch.isspace() for ch in port)
+
+
 @app.get("/api/hardware/status")
 async def get_hardware_status():
     """Return latest cached hardware status."""
-    return last_hardware_status or {"connected": False, "mode": "UNKNOWN"}
+    return last_hardware_status or _default_hardware_status()
+
+
+@app.get("/api/hardware/ports")
+async def get_hardware_ports():
+    """Return discovered serial ports along with current connection and selection state."""
+    status = last_hardware_status or _default_hardware_status()
+    return {
+        "connected": status.get("connected", False),
+        "port": status.get("port"),
+        "baud": status.get("baud", 115200),
+        "mode": status.get("mode", "UNKNOWN"),
+        "selection_mode": status.get("selection_mode", "AUTO"),
+        "selected_port": status.get("selected_port"),
+        "error": status.get("error"),
+        "available_ports": status.get("available_ports", []),
+    }
+
+
+@app.post("/api/hardware/ports/scan")
+async def scan_hardware_ports():
+    """Trigger an immediate serial port rescan on the linker service."""
+    if not mqtt_client:
+        raise HTTPException(status_code=503, detail="MQTT client not ready")
+    try:
+        mqtt_client.publish("hardware/control", json.dumps({"action": "scan"}))
+        return {"status": "SUCCESS", "message": "Serial port scan requested"}
+    except Exception as e:
+        logger.error("Failed requesting serial port scan: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/hardware/select")
+async def select_hardware_port(req: Dict[str, Any]):
+    """Select a specific serial port, switch to AUTO discovery, or disconnect."""
+    if not mqtt_client:
+        raise HTTPException(status_code=503, detail="MQTT client not ready")
+
+    raw_port = req.get("port")
+    raw_action = req.get("action")
+    if raw_action is None:
+        action = "auto" if str(raw_port or "").strip().lower() == "auto" else "select"
+    else:
+        action = str(raw_action).strip().lower()
+
+    if action not in ("select", "auto", "disconnect"):
+        raise HTTPException(status_code=400, detail="Invalid action; expected 'select', 'auto', or 'disconnect'")
+
+    payload: Dict[str, Any] = {"action": action}
+
+    if action == "select":
+        if not _is_valid_port_path(raw_port):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid serial port path; expected /dev/tty* or /dev/rfcomm*",
+            )
+        payload["port"] = raw_port
+
+    if "baud" in req and req["baud"] is not None:
+        raw_baud = req["baud"]
+        if isinstance(raw_baud, bool):
+            raise HTTPException(status_code=400, detail="Invalid baud rate")
+        try:
+            baud_val = int(raw_baud)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid baud rate")
+        if baud_val < 300 or baud_val > 4000000:
+            raise HTTPException(status_code=400, detail="Baud rate out of range (300..4000000)")
+        payload["baud"] = baud_val
+
+    try:
+        mqtt_client.publish("hardware/control", json.dumps(payload))
+        logger.info("Published to hardware/control: %s", payload)
+        return {"status": "SUCCESS", "control": payload}
+    except Exception as e:
+        logger.error("Failed publishing hardware control: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/api/nodes/status")

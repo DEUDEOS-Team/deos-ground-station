@@ -122,12 +122,14 @@ async function loadRegistry() {
 }
 
 let lastLoggedHwStatus = null;
+let latestHardwareStatus = null;
+let serialPortModalInstance = null;
 
 function handleIncomingEvent(topic, data) {
     // 0. HARDWARE STATUS (Deduplicate periodic heartbeats in trace console)
     if (topic === "telemetry/hardware") {
         updateHardwareStatusBadge(data);
-        const hwStateKey = `${Boolean(data.connected)}_${data.mode || ""}`;
+        const hwStateKey = `${Boolean(data.connected)}_${data.mode || ""}_${data.port || ""}`;
         if (hwStateKey !== lastLoggedHwStatus) {
             lastLoggedHwStatus = hwStateKey;
             logPacket(topic, data);
@@ -147,9 +149,16 @@ function handleIncomingEvent(topic, data) {
     // Auto-detect: If any vehicle telemetry packet arrives over LoRa, transceiver is undeniably connected!
     if (topic.startsWith("telemetry/")) {
         const badge = document.getElementById("hwStatusBadge");
-        if (badge && badge.innerText.includes("Disconnected")) {
-            updateHardwareStatusBadge({ connected: true, port: "/dev/ttyUSB0", mode: "HARDWARE" });
-            lastLoggedHwStatus = "true_HARDWARE";
+        if (badge && !badge.classList.contains("badge-status-online") && latestHardwareStatus?.mode !== "MOCK") {
+            const activePort = latestHardwareStatus?.port || latestHardwareStatus?.selected_port || null;
+            updateHardwareStatusBadge({
+                ...(latestHardwareStatus || {}),
+                connected: true,
+                port: activePort,
+                mode: "HARDWARE",
+                available_ports: latestHardwareStatus?.available_ports || [],
+            });
+            lastLoggedHwStatus = `true_HARDWARE_${activePort || ""}`;
         }
         if (data && typeof data.source === "number") {
             markNodeSeen(data.source);
@@ -293,24 +302,183 @@ function handleIncomingEvent(topic, data) {
     }
 }
 
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 function updateHardwareStatusBadge(data) {
+    latestHardwareStatus = data;
     const badge = document.getElementById("hwStatusBadge");
-    if (!badge) return;
-    if (data.connected) {
-        if (data.mode === "MOCK") {
-            badge.className = "badge bg-warning text-dark px-3 py-2 me-2";
-            badge.innerHTML = `<i class="fa-solid fa-flask me-1"></i> LoRa: Mock Mode`;
-            badge.title = "Operating in simulated mock mode";
+    if (badge) {
+        const ports = Array.isArray(data.available_ports) ? data.available_ports : [];
+        const portCount = ports.length;
+
+        if (data.connected) {
+            if (data.mode === "MOCK") {
+                badge.className = "badge bg-warning text-dark btn-hw-badge px-3 py-2 me-2";
+                badge.innerHTML = `<i class="fa-solid fa-flask me-1"></i> Serial: Mock Mode <i class="fa-solid fa-caret-down ms-1"></i>`;
+                badge.title = "Operating in simulated mock mode (click to manage ports)";
+            } else {
+                const portLabel = escapeHtml(data.port || "Connected");
+                badge.className = "badge badge-status-online btn-hw-badge px-3 py-2 me-2";
+                badge.innerHTML = `<i class="fa-solid fa-usb me-1"></i> Serial: ${portLabel} <i class="fa-solid fa-caret-down ms-1"></i>`;
+                badge.title = `Connected at ${data.port || "unknown port"} @ ${data.baud || 115200} baud (click to switch port)`;
+            }
+        } else if (data.mode === "SELECT_PORT") {
+            badge.className = "badge bg-warning text-dark btn-hw-badge px-3 py-2 me-2";
+            badge.innerHTML = `<i class="fa-solid fa-plug-circle-exclamation me-1"></i> Select Port (${portCount}) <i class="fa-solid fa-caret-down ms-1"></i>`;
+            badge.title = data.error || "Multiple serial ports detected — click to select";
         } else {
-            badge.className = "badge badge-status-online px-3 py-2 me-2";
-            badge.innerHTML = `<i class="fa-solid fa-usb me-1"></i> LoRa USB: Connected`;
-            badge.title = `Transceiver connected at ${data.port || "/dev/ttyUSB0"}`;
+            const countHint = portCount > 0 ? ` (${portCount} found)` : "";
+            badge.className = "badge badge-status-offline btn-hw-badge px-3 py-2 me-2";
+            badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation me-1"></i> Serial: Disconnected${countHint} <i class="fa-solid fa-caret-down ms-1"></i>`;
+            badge.title = data.error || "Click to scan and select serial port";
         }
-    } else {
-        badge.className = "badge badge-status-offline px-3 py-2 me-2";
-        badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation me-1"></i> LoRa USB: Disconnected`;
-        badge.title = data.error || "Device not found on serial port";
     }
+
+    renderSerialPortsModal(data);
+}
+
+async function openSerialPortModal() {
+    const modalEl = document.getElementById("serialPortModal");
+    if (!modalEl) return;
+    if (!serialPortModalInstance && typeof bootstrap !== "undefined") {
+        serialPortModalInstance = new bootstrap.Modal(modalEl);
+    }
+    if (serialPortModalInstance) {
+        serialPortModalInstance.show();
+    }
+    if (latestHardwareStatus) {
+        renderSerialPortsModal(latestHardwareStatus);
+    }
+    await scanSerialPorts();
+}
+
+function renderSerialPortsModal(data) {
+    const summaryPort = document.getElementById("serialSummaryPort");
+    const summaryMode = document.getElementById("serialSummaryMode");
+    const summaryError = document.getElementById("serialSummaryError");
+    const baudSelect = document.getElementById("serialBaudSelect");
+    const tbody = document.getElementById("serialPortsTableBody");
+    if (!tbody || !data) return;
+
+    const ports = Array.isArray(data.available_ports) ? data.available_ports : [];
+    const activePort = data.connected ? data.port : null;
+
+    if (summaryPort) {
+        summaryPort.innerText = activePort || data.selected_port || "None";
+    }
+    if (summaryMode) {
+        const modeText = `${data.mode || "UNKNOWN"}${data.selection_mode ? ` (${data.selection_mode})` : ""}`;
+        summaryMode.innerText = modeText;
+        summaryMode.className = data.connected
+            ? "badge bg-success ms-2"
+            : data.mode === "SELECT_PORT"
+                ? "badge bg-warning text-dark ms-2"
+                : "badge bg-danger ms-2";
+    }
+    if (summaryError) {
+        summaryError.innerText = data.error || (data.baud ? `Baud: ${data.baud}` : "");
+    }
+    if (baudSelect && data.baud && Array.from(baudSelect.options).some(o => Number(o.value) === Number(data.baud))) {
+        baudSelect.value = String(data.baud);
+    }
+
+    if (ports.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center text-secondary py-3">No TTY serial devices detected (/dev/ttyUSB*, /dev/ttyACM*, /dev/ttyAMA*, /dev/rfcomm*).</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = ports.map(p => {
+        const isCurrent = Boolean(data.connected && data.port === p.device);
+        const isSelected = Boolean(!data.connected && data.selected_port === p.device);
+        const descParts = [p.description, p.manufacturer, p.product]
+            .filter((v, idx, arr) => v && v !== "n/a" && arr.indexOf(v) === idx);
+        const descText = descParts.length > 0 ? descParts.join(" · ") : "Serial Port";
+        const vidPid = p.vid && p.pid ? `${p.vid}:${p.pid}` : "--";
+
+        const statusBadge = isCurrent
+            ? `<span class="badge bg-success">CONNECTED</span>`
+            : isSelected
+                ? `<span class="badge bg-warning text-dark">SELECTED</span>`
+                : `<span class="badge bg-secondary">AVAILABLE</span>`;
+
+        const actionBtn = isCurrent
+            ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="disconnectSerialPort()">Disconnect</button>`
+            : `<button type="button" class="btn btn-sm btn-deos" data-port="${escapeHtml(p.device)}" onclick="connectSerialPort(this.dataset.port)">Connect</button>`;
+
+        return `
+            <tr>
+                <td><code>${escapeHtml(p.device)}</code></td>
+                <td><div class="small text-light">${escapeHtml(descText)}</div>${p.serial_number ? `<div class="small text-secondary">SN: ${escapeHtml(p.serial_number)}</div>` : ""}</td>
+                <td><code class="small">${escapeHtml(vidPid)}</code></td>
+                <td>${statusBadge}</td>
+                <td class="text-end">${actionBtn}</td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function scanSerialPorts() {
+    try {
+        await fetch("/api/hardware/ports/scan", { method: "POST" });
+        const res = await fetch("/api/hardware/ports");
+        if (res.ok) {
+            const data = await res.json();
+            updateHardwareStatusBadge(data);
+        }
+    } catch (e) {
+        console.warn("Failed scanning serial ports:", e);
+    }
+}
+
+async function sendHardwareSelect(payload) {
+    try {
+        const res = await fetch("/api/hardware/select", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert(`Serial port command failed: ${err.detail || res.statusText}`);
+            return;
+        }
+        setTimeout(fetchHardwareStatus, 400);
+    } catch (e) {
+        console.error("Failed updating serial port selection:", e);
+        alert("Failed communicating with ground station backend.");
+    }
+}
+
+function getSelectedBaudRate() {
+    const el = document.getElementById("serialBaudSelect");
+    return el ? parseInt(el.value, 10) : 115200;
+}
+
+function connectSerialPort(port) {
+    if (!port) return;
+    sendHardwareSelect({ action: "select", port, baud: getSelectedBaudRate() });
+}
+
+function connectManualSerialPort() {
+    const input = document.getElementById("manualSerialPortInput");
+    const port = input ? input.value.trim() : "";
+    if (!port) return;
+    connectSerialPort(port);
+}
+
+function selectAutoSerialPort() {
+    sendHardwareSelect({ action: "auto", baud: getSelectedBaudRate() });
+}
+
+function disconnectSerialPort() {
+    sendHardwareSelect({ action: "disconnect" });
 }
 
 function getStateBadgeClass(stateName) {
