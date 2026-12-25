@@ -6,7 +6,7 @@
     <title>DEOS Ground Control Station | v1.2 Master</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=6">
+    <link rel="stylesheet" href="/static/styles.css?v=7">
     <script>
         (function () {
             try {
@@ -1348,16 +1348,117 @@
                 </div>
             </section>
 
-            <!-- 9. Packet Trace / Log -->
+            <!-- 9. Packet Trace 2.0 / Bus Sniffer -->
             <section class="view-pane" id="logs" role="region" aria-label="Packet Trace">
-                <div class="card">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <span><i class="fa-solid fa-terminal me-2"></i>Live MQTT / LoRa Telemetry & ARQ Trace</span>
-                        <button class="btn btn-sm btn-outline-secondary" onclick="clearLogs()">Clear</button>
+                <div class="card mb-0">
+                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <span><i class="fa-solid fa-terminal me-2 text-accent"></i>Packet Trace &amp; Bus Sniffer</span>
+                            <span id="traceCountBadge" class="badge bg-secondary tabular-nums">0 / 500</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <div class="bms-view-toggle" role="group" aria-label="Packet trace view mode">
+                                <button type="button" id="btnTraceViewJson" class="active" onclick="setTraceViewMode('json')">
+                                    <i class="fa-solid fa-code me-1"></i>Raw JSON
+                                </button>
+                                <button type="button" id="btnTraceViewTable" onclick="setTraceViewMode('table')">
+                                    <i class="fa-solid fa-table-list me-1"></i>Table
+                                </button>
+                            </div>
+                            <button type="button" id="tracePauseBtn" class="btn btn-sm btn-outline-warning" onclick="toggleTracePause()">
+                                <i class="fa-solid fa-pause me-1"></i>Pause
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-info" onclick="copyTraceLogs()" title="Copy filtered logs">
+                                <i class="fa-regular fa-copy me-1"></i>Copy
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-success" onclick="exportTraceLogs()" title="Export filtered logs as JSON">
+                                <i class="fa-solid fa-download me-1"></i>Export
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearLogs()">Clear</button>
+                        </div>
                     </div>
+
+                    <div class="trace-toolbar">
+                        <select id="traceFilterTopic" class="form-select trace-filter-select" onchange="onTraceFilterChanged()" aria-label="Filter by topic">
+                            <option value="">Topic: All</option>
+                            <option value="bus/trace">bus/trace</option>
+                            <option value="command/status">command/status</option>
+                            <option value="telemetry/hardware">telemetry/hardware</option>
+                            <option value="system/ws">system/ws</option>
+                        </select>
+                        <select id="traceFilterSource" class="form-select trace-filter-select" onchange="onTraceFilterChanged()" aria-label="Filter by source node">
+                            <option value="">Src: All</option>
+                            <option value="2">0x02 GCS</option>
+                            <option value="3">0x03 Main STM32</option>
+                            <option value="4">0x04 ROS Bridge</option>
+                            <option value="16">0x10 Traction</option>
+                            <option value="17">0x11 Steering</option>
+                            <option value="18">0x12 Brake</option>
+                            <option value="19">0x13 IMU</option>
+                            <option value="32">0x20 BMS Main</option>
+                            <option value="33">0x21 BMS Aux</option>
+                            <option value="48">0x30 BMS Gateway</option>
+                            <option value="240">0xF0 DIAG_TOOL</option>
+                        </select>
+                        <select id="traceFilterDest" class="form-select trace-filter-select" onchange="onTraceFilterChanged()" aria-label="Filter by destination node">
+                            <option value="">Dst: All</option>
+                            <option value="2">0x02 GCS</option>
+                            <option value="3">0x03 Main STM32</option>
+                            <option value="4">0x04 ROS Bridge</option>
+                            <option value="16">0x10 Traction</option>
+                            <option value="17">0x11 Steering</option>
+                            <option value="18">0x12 Brake</option>
+                            <option value="19">0x13 IMU</option>
+                            <option value="32">0x20 BMS Main</option>
+                            <option value="33">0x21 BMS Aux</option>
+                            <option value="48">0x30 BMS Gateway</option>
+                            <option value="240">0xF0 DIAG_TOOL</option>
+                            <option value="254">0xFE CAN Bcast</option>
+                            <option value="255">0xFF Global Bcast</option>
+                        </select>
+                        <select id="traceFilterClass" class="form-select trace-filter-select" onchange="onTraceFilterChanged()" aria-label="Filter by message class">
+                            <option value="">Class: All</option>
+                            <option value="REQUEST">REQUEST</option>
+                            <option value="RESPONSE">RESPONSE</option>
+                            <option value="STATUS">STATUS</option>
+                            <option value="COMMAND">COMMAND</option>
+                            <option value="NETWORK">NETWORK</option>
+                            <option value="CONFIG">CONFIG</option>
+                            <option value="EVENT">EVENT</option>
+                            <option value="SAFETY">SAFETY</option>
+                        </select>
+                        <input type="text" id="traceFilterSearch" class="form-control trace-filter-input" placeholder="Search topic, cmd, node, payload..." oninput="onTraceFilterChanged()" aria-label="Search packet trace">
+                        <select id="traceLimitSelect" class="form-select trace-filter-select" onchange="setTraceLimit(this.value)" aria-label="Maximum trace rows" title="Ring buffer row limit">
+                            <option value="200">Limit: 200</option>
+                            <option value="500" selected>Limit: 500</option>
+                            <option value="1000">Limit: 1000</option>
+                            <option value="2000">Limit: 2000</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetTraceFilters()" title="Reset all filters">
+                            <i class="fa-solid fa-filter-circle-xmark"></i>
+                        </button>
+                    </div>
+
                     <div class="card-body p-2">
                         <div class="log-box" id="logBox">
-                            <!-- Live logs appended here -->
+                            <!-- Live raw JSON logs appended here -->
+                        </div>
+                        <div class="trace-table-wrap d-none" id="traceTableWrap">
+                            <table class="table table-dark-custom table-sm mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Time</th>
+                                        <th>Topic</th>
+                                        <th>Src → Dst</th>
+                                        <th>Class</th>
+                                        <th>Service / Cmd</th>
+                                        <th>Summary</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="traceTableBody">
+                                    <!-- Live compact rows appended here -->
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -1449,7 +1550,7 @@
     <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/static/app.js?v=21"></script>
+    <script src="/static/app.js?v=22"></script>
 </body>
 </html>
 

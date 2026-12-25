@@ -918,6 +918,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initPowertrainControls();
     initImuWorkspace();
     initBmsWorkspace();
+    updateTraceMeta();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -2115,22 +2116,314 @@ function sendSaveParameters() {
     });
 }
 
-// Log view
+// === Phase 8: Packet Trace 2.0 (Bus Sniffer Toolbar & Ring Buffer) ===
+let traceMaxEntries = 500;
+const traceBuffer = [];
+const tracePausedQueue = [];
+let tracePaused = false;
+let traceViewMode = "json";
+
+function parseHexOrInt(val) {
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string" && val.trim() !== "") {
+        const parsed = parseInt(val.trim(), val.trim().toLowerCase().startsWith("0x") ? 16 : 10);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+}
+
+function buildTraceEntry(topic, data) {
+    const now = new Date();
+    const time = now.toLocaleTimeString();
+    const tsIso = now.toISOString();
+    const jsonText = JSON.stringify(data);
+    const fi = data && typeof data === "object" ? data.frame_info : null;
+
+    const srcId = parseHexOrInt(data?.source ?? fi?.src);
+    const dstId = parseHexOrInt(data?.destination ?? fi?.dest);
+    const srcName = data?.source_name || fi?.src_name || (srcId !== null ? formatHexByte(srcId) : "");
+    const dstName = data?.destination_name || fi?.dest_name || (dstId !== null ? formatHexByte(dstId) : "");
+    const className = String(data?.class_name || fi?.class_name || "").toUpperCase();
+    const svcName = data?.service_name || fi?.service_name || "";
+    const cmdName = data?.command_name || fi?.command_name || "";
+    const svcCmd = [svcName, cmdName].filter(Boolean).join(" / ") || (data?.status ? String(data.status) : "--");
+
+    let summary = "";
+    if (data && typeof data === "object") {
+        if (data.type === "state_response" && data.state_name) summary = `state=${data.state_name}`;
+        else if (data.type === "heartbeat" && data.state_name) summary = `hb=${data.state_name}`;
+        else if (data.type === "subscribe_request") summary = `svc=${data.target_service} cmd=${data.target_command} ${data.interval_ms}ms`;
+        else if (data.type === "subscribe_response") summary = `${data.result_name || data.result_code} ${data.actual_interval_ms ?? ""}ms`;
+        else if (data.type === "imu" && data.accel_mps2) summary = `a=[${data.accel_mps2.x},${data.accel_mps2.y},${data.accel_mps2.z}]`;
+        else if (data.status) summary = `${data.status}${data.crc ? ` ${data.crc}` : ""}`;
+        else if (data.type) summary = data.type;
+        else summary = jsonText;
+    } else {
+        summary = jsonText;
+    }
+
+    const srcLabel = srcId !== null ? `${formatHexByte(srcId)} ${srcName}`.trim() : "--";
+    const dstLabel = dstId !== null ? `${formatHexByte(dstId)} ${dstName}`.trim() : "--";
+    const searchText = `${topic} ${srcLabel} ${dstLabel} ${className} ${svcCmd} ${summary} ${jsonText}`.toLowerCase();
+
+    return {
+        time,
+        tsIso,
+        topic,
+        data,
+        jsonText,
+        srcId,
+        srcLabel,
+        dstId,
+        dstLabel,
+        className,
+        svcCmd,
+        summary,
+        searchText,
+    };
+}
+
+function getActiveTraceFilters() {
+    const topic = document.getElementById("traceFilterTopic")?.value || "";
+    const srcRaw = document.getElementById("traceFilterSource")?.value || "";
+    const dstRaw = document.getElementById("traceFilterDest")?.value || "";
+    const cls = document.getElementById("traceFilterClass")?.value || "";
+    const search = (document.getElementById("traceFilterSearch")?.value || "").trim().toLowerCase();
+    return {
+        topic,
+        srcId: srcRaw !== "" ? parseInt(srcRaw, 10) : null,
+        dstId: dstRaw !== "" ? parseInt(dstRaw, 10) : null,
+        cls,
+        search,
+    };
+}
+
+function matchesTraceFilter(entry, filters) {
+    if (filters.topic && entry.topic !== filters.topic) return false;
+    if (filters.srcId !== null && entry.srcId !== filters.srcId) return false;
+    if (filters.dstId !== null && entry.dstId !== filters.dstId) return false;
+    if (filters.cls && entry.className !== filters.cls) return false;
+    if (filters.search && !entry.searchText.includes(filters.search)) return false;
+    return true;
+}
+
+function getFilteredTraceEntries() {
+    const filters = getActiveTraceFilters();
+    return traceBuffer.filter(e => matchesTraceFilter(e, filters));
+}
+
+function createJsonLogElement(entry) {
+    const div = document.createElement("div");
+    div.className = "log-entry";
+    div.innerHTML = `<span class="log-time">[${escapeHtml(entry.time)}]</span> <span class="log-topic">${escapeHtml(entry.topic)}</span>: <span class="log-data">${escapeHtml(entry.jsonText)}</span>`;
+    return div;
+}
+
+function createTableLogRow(entry) {
+    const tr = document.createElement("tr");
+    const classBadge = entry.className
+        ? `<span class="trace-class-badge trace-class-${escapeHtml(entry.className)}">${escapeHtml(entry.className)}</span>`
+        : '<span class="text-secondary">--</span>';
+    tr.innerHTML = `
+        <td class="text-secondary tabular-nums">${escapeHtml(entry.time)}</td>
+        <td><span class="log-topic">${escapeHtml(entry.topic)}</span></td>
+        <td class="tabular-nums">${escapeHtml(entry.srcLabel)} → ${escapeHtml(entry.dstLabel)}</td>
+        <td>${classBadge}</td>
+        <td class="text-light">${escapeHtml(entry.svcCmd)}</td>
+        <td class="trace-summary-cell" title="${escapeHtml(entry.jsonText)}">${escapeHtml(entry.summary)}</td>
+    `;
+    return tr;
+}
+
+function updateTraceMeta() {
+    const countBadge = document.getElementById("traceCountBadge");
+    if (countBadge) {
+        const filteredLen = getFilteredTraceEntries().length;
+        countBadge.innerText = filteredLen !== traceBuffer.length
+            ? `${filteredLen} shown / ${traceBuffer.length} (max ${traceMaxEntries})`
+            : `${traceBuffer.length} / ${traceMaxEntries}`;
+    }
+
+    const pauseBtn = document.getElementById("tracePauseBtn");
+    if (pauseBtn) {
+        pauseBtn.classList.toggle("paused", tracePaused);
+        if (tracePaused) {
+            pauseBtn.innerHTML = `<i class="fa-solid fa-play me-1"></i>Paused (+${tracePausedQueue.length})`;
+        } else {
+            pauseBtn.innerHTML = '<i class="fa-solid fa-pause me-1"></i>Pause';
+        }
+    }
+}
+
+function renderTraceViews() {
+    const entries = getFilteredTraceEntries();
+    if (traceViewMode === "json") {
+        const box = document.getElementById("logBox");
+        if (!box) return;
+        const frag = document.createDocumentFragment();
+        entries.forEach(entry => frag.appendChild(createJsonLogElement(entry)));
+        box.innerHTML = "";
+        box.appendChild(frag);
+        box.scrollTop = box.scrollHeight;
+    } else {
+        const tbody = document.getElementById("traceTableBody");
+        const wrap = document.getElementById("traceTableWrap");
+        if (!tbody) return;
+        const frag = document.createDocumentFragment();
+        entries.forEach(entry => frag.appendChild(createTableLogRow(entry)));
+        tbody.innerHTML = "";
+        tbody.appendChild(frag);
+        if (wrap) wrap.scrollTop = wrap.scrollHeight;
+    }
+    updateTraceMeta();
+}
+
 function logPacket(topic, data) {
-    const box = document.getElementById("logBox");
-    if (!box) return;
-    const entry = document.createElement("div");
-    entry.className = "log-entry";
-    const time = new Date().toLocaleTimeString();
+    const entry = buildTraceEntry(topic, data);
 
-    entry.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-topic">${topic}</span>: <span class="log-data">${JSON.stringify(data)}</span>`;
+    if (tracePaused) {
+        tracePausedQueue.push(entry);
+        const maxQueue = traceMaxEntries * 2;
+        if (tracePausedQueue.length > maxQueue) {
+            tracePausedQueue.splice(0, tracePausedQueue.length - maxQueue);
+        }
+        updateTraceMeta();
+        return;
+    }
 
-    box.appendChild(entry);
-    box.scrollTop = box.scrollHeight;
+    traceBuffer.push(entry);
+    while (traceBuffer.length > traceMaxEntries) {
+        traceBuffer.shift();
+    }
+
+    if (matchesTraceFilter(entry, getActiveTraceFilters())) {
+        if (traceViewMode === "json") {
+            const box = document.getElementById("logBox");
+            if (box) {
+                box.appendChild(createJsonLogElement(entry));
+                while (box.children.length > traceMaxEntries) {
+                    box.removeChild(box.firstChild);
+                }
+                box.scrollTop = box.scrollHeight;
+            }
+        } else {
+            const tbody = document.getElementById("traceTableBody");
+            const wrap = document.getElementById("traceTableWrap");
+            if (tbody) {
+                tbody.appendChild(createTableLogRow(entry));
+                while (tbody.children.length > traceMaxEntries) {
+                    tbody.removeChild(tbody.firstChild);
+                }
+                if (wrap) wrap.scrollTop = wrap.scrollHeight;
+            }
+        }
+    }
+    updateTraceMeta();
+}
+
+function toggleTracePause() {
+    tracePaused = !tracePaused;
+    if (!tracePaused && tracePausedQueue.length > 0) {
+        tracePausedQueue.forEach(entry => traceBuffer.push(entry));
+        tracePausedQueue.length = 0;
+        while (traceBuffer.length > traceMaxEntries) {
+            traceBuffer.shift();
+        }
+        renderTraceViews();
+        return;
+    }
+    updateTraceMeta();
+}
+
+function setTraceViewMode(mode) {
+    traceViewMode = mode === "table" ? "table" : "json";
+    const jsonBox = document.getElementById("logBox");
+    const tableWrap = document.getElementById("traceTableWrap");
+    const btnJson = document.getElementById("btnTraceViewJson");
+    const btnTable = document.getElementById("btnTraceViewTable");
+    if (jsonBox) jsonBox.classList.toggle("d-none", traceViewMode !== "json");
+    if (tableWrap) tableWrap.classList.toggle("d-none", traceViewMode !== "table");
+    if (btnJson) btnJson.classList.toggle("active", traceViewMode === "json");
+    if (btnTable) btnTable.classList.toggle("active", traceViewMode === "table");
+    renderTraceViews();
+}
+
+function onTraceFilterChanged() {
+    renderTraceViews();
+}
+
+function resetTraceFilters() {
+    ["traceFilterTopic", "traceFilterSource", "traceFilterDest", "traceFilterClass", "traceFilterSearch"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+    });
+    renderTraceViews();
+}
+
+function setTraceLimit(val) {
+    const num = parseInt(val, 10);
+    if (!Number.isFinite(num) || num < 50) return;
+    traceMaxEntries = num;
+    while (traceBuffer.length > traceMaxEntries) {
+        traceBuffer.shift();
+    }
+    renderTraceViews();
+}
+
+function exportTraceLogs() {
+    const entries = getFilteredTraceEntries();
+    if (entries.length === 0) {
+        showToast("Export Trace", "No matching log entries to export.", "warning");
+        return;
+    }
+    const payload = entries.map(e => ({ timestamp: e.tsIso, topic: e.topic, data: e.data }));
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    a.href = url;
+    a.download = `deos-trace-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("Export Trace", `Downloaded ${entries.length} log entries.`, "success");
+}
+
+async function copyTraceLogs() {
+    const entries = getFilteredTraceEntries();
+    if (entries.length === 0) {
+        showToast("Copy Trace", "No matching log entries to copy.", "warning");
+        return;
+    }
+    const text = traceViewMode === "json"
+        ? entries.map(e => `[${e.time}] ${e.topic}: ${e.jsonText}`).join("\n")
+        : JSON.stringify(entries.map(e => ({ timestamp: e.tsIso, topic: e.topic, data: e.data })), null, 2);
+
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+        }
+        showToast("Copy Trace", `Copied ${entries.length} entries to clipboard.`, "success");
+    } catch (e) {
+        showToast("Copy Trace", `Clipboard copy failed: ${e}`, "danger");
+    }
 }
 
 function clearLogs() {
+    traceBuffer.length = 0;
+    tracePausedQueue.length = 0;
     const box = document.getElementById("logBox");
+    const tbody = document.getElementById("traceTableBody");
     if (box) box.innerHTML = "";
+    if (tbody) tbody.innerHTML = "";
+    updateTraceMeta();
 }
 

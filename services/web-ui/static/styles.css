@@ -1625,3 +1625,117 @@ body.alarm-active .alarm-frame-overlay {
         transition: none !important;
     }
 }
+
+/* ============================================================================
+ * Phase 8: Packet Trace 2.0 (Bus Sniffer Toolbar, Table View & Ring Buffer)
+ * ============================================================================ */
+
+.trace-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    background-color: var(--deos-elevated);
+    border-bottom: 1px solid var(--deos-border);
+}
+
+.trace-filter-select,
+.trace-filter-input {
+    font-size: 0.76rem;
+    padding: 4px 8px;
+    height: 30px;
+    background-color: var(--deos-surface);
+    border: 1px solid var(--deos-border-strong);
+    color: var(--deos-text);
+    border-radius: 5px;
+}
+.trace-filter-select {
+    width: auto;
+    min-width: 112px;
+}
+.trace-filter-input {
+    flex: 1 1 180px;
+    min-width: 140px;
+}
+
+.log-box {
+    height: calc(100vh - 260px);
+    min-height: 320px;
+}
+
+.trace-table-wrap {
+    background-color: #000000;
+    border: 1px solid var(--deos-border);
+    border-radius: 6px;
+    height: calc(100vh - 260px);
+    min-height: 320px;
+    overflow-y: auto;
+}
+.trace-table-wrap thead th {
+    position: sticky;
+    top: 0;
+    background-color: var(--deos-elevated);
+    z-index: 1;
+}
+.trace-table-wrap td {
+    font-size: 0.76rem;
+    padding: 4px 8px;
+    white-space: nowrap;
+}
+.trace-summary-cell {
+    max-width: 380px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--deos-font-mono);
+    color: #c9d1d9;
+}
+
+.trace-class-badge {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    font-family: var(--deos-font-mono);
+}
+.trace-class-REQUEST {
+    color: #79c0ff;
+    background: rgba(56, 139, 253, 0.14);
+    border-color: rgba(56, 139, 253, 0.45);
+}
+.trace-class-RESPONSE {
+    color: var(--deos-success-text);
+    background: rgba(46, 160, 67, 0.14);
+    border-color: rgba(63, 185, 80, 0.45);
+}
+.trace-class-STATUS {
+    color: var(--deos-accent);
+    background: var(--deos-accent-soft);
+    border-color: rgba(var(--deos-accent-rgb), 0.45);
+}
+.trace-class-COMMAND,
+.trace-class-CONFIG {
+    color: #ffb454;
+    background: rgba(210, 153, 34, 0.15);
+    border-color: rgba(255, 180, 84, 0.45);
+}
+.trace-class-NETWORK {
+    color: #d2a8ff;
+    background: rgba(163, 113, 247, 0.15);
+    border-color: rgba(163, 113, 247, 0.45);
+}
+.trace-class-SAFETY,
+.trace-class-EVENT {
+    color: var(--deos-danger-text);
+    background: rgba(218, 54, 51, 0.16);
+    border-color: rgba(248, 81, 73, 0.5);
+}
+
+#tracePauseBtn.paused {
+    background-color: rgba(210, 153, 34, 0.22);
+    border-color: #ffb454;
+    color: #ffb454;
+}
