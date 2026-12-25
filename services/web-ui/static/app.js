@@ -107,6 +107,10 @@ function switchView(viewId, persist = true) {
         btn.classList.toggle("active", isActive);
         btn.setAttribute("aria-selected", String(isActive));
     });
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.classList && activeEl.classList.contains("sidebar-nav-btn") && activeEl.getAttribute("data-view") !== viewId) {
+        activeEl.blur();
+    }
     if (persist) {
         try {
             localStorage.setItem("deos_active_view", viewId);
@@ -144,43 +148,10 @@ let estopAlarmTimer = null;
 let pktRateInterval = null;
 
 function isReducedMotionEnabled() {
-    if (document.documentElement.dataset.reducedMotion === "true") return true;
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function applyReducedMotion(enabled) {
-    const isReduced = Boolean(enabled);
-    if (isReduced) {
-        document.documentElement.dataset.reducedMotion = "true";
-    } else {
-        delete document.documentElement.dataset.reducedMotion;
-    }
-    const btn = document.getElementById("reducedMotionBtn");
-    if (btn) {
-        btn.classList.toggle("active", isReduced);
-        btn.setAttribute("aria-pressed", String(isReduced));
-        btn.title = isReduced ? "Reduced Motion: ON (click to enable animations)" : "Toggle Reduced Motion";
-        btn.innerHTML = isReduced
-            ? '<i class="fa-solid fa-ban"></i>'
-            : '<i class="fa-solid fa-person-running"></i>';
-    }
-}
-
-function toggleReducedMotion() {
-    const next = document.documentElement.dataset.reducedMotion !== "true";
-    applyReducedMotion(next);
-    try {
-        localStorage.setItem("deos_reduced_motion", String(next));
-    } catch (e) {}
-}
-
 function initMicroInteractions() {
-    let savedReduced = false;
-    try {
-        savedReduced = localStorage.getItem("deos_reduced_motion") === "true";
-    } catch (e) {}
-    applyReducedMotion(savedReduced);
-
     if (pktRateInterval) clearInterval(pktRateInterval);
     pktRateInterval = setInterval(refreshPktRate, 250);
 }
@@ -571,26 +542,6 @@ function openImuInSubscriptionEngine() {
     );
 }
 
-function updateImuHorizon(ax, ay, az) {
-    const x = Number.isFinite(Number(ax)) ? Number(ax) : 0;
-    const y = Number.isFinite(Number(ay)) ? Number(ay) : 0;
-    const z = Number.isFinite(Number(az)) ? Number(az) : 0;
-    const mag = Math.hypot(x, y, z);
-    const magG = mag / 9.80665;
-    const rollDeg = mag > 0.01 ? (Math.atan2(y, z) * 180) / Math.PI : 0;
-    const pitchDeg = mag > 0.01 ? (Math.atan2(-x, Math.hypot(y, z)) * 180) / Math.PI : 0;
-
-    const horizon = document.getElementById("svgHorizonGroup");
-    if (horizon) {
-        const clampedPitch = Math.max(-45, Math.min(45, pitchDeg));
-        horizon.style.transform = `rotate(${(-rollDeg).toFixed(1)}deg) translateY(${(clampedPitch * 1.1).toFixed(1)}px)`;
-    }
-    setMetricText("imuPitchVal", `${pitchDeg.toFixed(1)}°`);
-    setMetricText("imuRollVal", `${rollDeg.toFixed(1)}°`);
-    setMetricText("imuAccelMagVal", mag.toFixed(2));
-    setMetricText("imuAccelMagGVal", magG.toFixed(2));
-}
-
 function refreshImuStreamMeta() {
     const nowPerf = performance.now();
     const cutoff = nowPerf - 2000;
@@ -637,10 +588,6 @@ function updateImuTelemetry(data) {
     if (m.x !== undefined) setMetricText("imuMagX", Number(m.x).toFixed(1));
     if (m.y !== undefined) setMetricText("imuMagY", Number(m.y).toFixed(1));
     if (m.z !== undefined) setMetricText("imuMagZ", Number(m.z).toFixed(1));
-
-    if (a.x !== undefined || a.y !== undefined || a.z !== undefined) {
-        updateImuHorizon(a.x, a.y, a.z);
-    }
 
     pushSparklineSample(imuHistory.ax, a.x, IMU_SPARKLINE_WINDOW_MS);
     pushSparklineSample(imuHistory.ay, a.y, IMU_SPARKLINE_WINDOW_MS);
