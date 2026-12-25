@@ -9,6 +9,7 @@ const KNOWN_NODES = [
     { id: 0x10, name: "Traction ECU", type: "Physical ECU", state: "UNKNOWN", lastSeen: null },
     { id: 0x11, name: "Steering ECU", type: "Physical ECU", state: "UNKNOWN", lastSeen: null },
     { id: 0x12, name: "Brake ECU", type: "Physical ECU", state: "UNKNOWN", lastSeen: null },
+    { id: 0x13, name: "IMU", type: "Sensor Node", state: "UNKNOWN", lastSeen: null },
     { id: 0x20, name: "BMS Main (HV)", type: "Hosted (Daly Proxy)", state: "UNKNOWN", lastSeen: null },
     { id: 0x21, name: "BMS Aux (LV)", type: "Hosted (Daly Proxy)", state: "UNKNOWN", lastSeen: null },
     { id: 0x30, name: "BMS Gateway", type: "Physical Gateway", state: "UNKNOWN", lastSeen: null },
@@ -539,11 +540,163 @@ function initPowertrainControls() {
     syncSegmentedControls();
 }
 
+// === Phase 5: Independent IMU & Sensors Workspace (0x13) ===
+const IMU_SPARKLINE_WINDOW_MS = 30000;
+const IMU_STALE_TIMEOUT_MS = 5000;
+const imuHistory = {
+    ax: [], ay: [], az: [],
+    gx: [], gy: [], gz: [],
+    mx: [], my: [], mz: [],
+};
+const imuPacketTimestamps = [];
+let imuLastPacketMs = 0;
+let imuStaleInterval = null;
+
+function openImuInSubscriptionEngine() {
+    switchView("subs");
+    const targetNode = document.getElementById("subTargetNode");
+    const serviceSel = document.getElementById("subServiceSelect");
+    const intervalInput = document.getElementById("subIntervalInput");
+    if (targetNode) targetNode.value = "19";
+    if (serviceSel) serviceSel.value = "7";
+    updateSubCommandOptions();
+    const cmdSel = document.getElementById("subCommandSelect");
+    if (cmdSel) cmdSel.value = "1";
+    if (intervalInput) intervalInput.value = "100";
+    showToast(
+        "Subscription Engine Ready",
+        "Pre-filled 0x13 IMU → SENSORS (0x07) / IMU_DATA (0x01). Review and click SEND SUBSCRIBE to start.",
+        "info"
+    );
+}
+
+function updateImuHorizon(ax, ay, az) {
+    const x = Number.isFinite(Number(ax)) ? Number(ax) : 0;
+    const y = Number.isFinite(Number(ay)) ? Number(ay) : 0;
+    const z = Number.isFinite(Number(az)) ? Number(az) : 0;
+    const mag = Math.hypot(x, y, z);
+    const magG = mag / 9.80665;
+    const rollDeg = mag > 0.01 ? (Math.atan2(y, z) * 180) / Math.PI : 0;
+    const pitchDeg = mag > 0.01 ? (Math.atan2(-x, Math.hypot(y, z)) * 180) / Math.PI : 0;
+
+    const horizon = document.getElementById("svgHorizonGroup");
+    if (horizon) {
+        const clampedPitch = Math.max(-45, Math.min(45, pitchDeg));
+        horizon.style.transform = `rotate(${(-rollDeg).toFixed(1)}deg) translateY(${(clampedPitch * 1.1).toFixed(1)}px)`;
+    }
+    setMetricText("imuPitchVal", `${pitchDeg.toFixed(1)}°`);
+    setMetricText("imuRollVal", `${rollDeg.toFixed(1)}°`);
+    setMetricText("imuAccelMagVal", mag.toFixed(2));
+    setMetricText("imuAccelMagGVal", magG.toFixed(2));
+}
+
+function refreshImuStreamMeta() {
+    const nowPerf = performance.now();
+    const cutoff = nowPerf - 2000;
+    while (imuPacketTimestamps.length > 0 && imuPacketTimestamps[0] < cutoff) {
+        imuPacketTimestamps.shift();
+    }
+    const rateEl = document.getElementById("imuRateVal");
+    if (rateEl) {
+        rateEl.innerText = `${(imuPacketTimestamps.length / 2.0).toFixed(1)} Hz`;
+    }
+
+    const isLive = imuLastPacketMs > 0 && Date.now() - imuLastPacketMs <= IMU_STALE_TIMEOUT_MS;
+    const badge = document.getElementById("imuStreamBadge");
+    const banner = document.getElementById("imuEmptyBanner");
+    if (badge) {
+        badge.className = isLive ? "badge bg-success" : "badge bg-secondary";
+        badge.innerText = isLive ? "LIVE" : "NO STREAM";
+    }
+    if (banner) {
+        banner.classList.toggle("d-none", isLive);
+    }
+}
+
+function updateImuTelemetry(data) {
+    if (!data) return;
+    imuLastPacketMs = Date.now();
+    imuPacketTimestamps.push(performance.now());
+
+    const seqEl = document.getElementById("imuSeqVal");
+    const seenEl = document.getElementById("imuLastSeenVal");
+    if (seqEl) seqEl.innerText = `Seq: ${data.sequence !== undefined ? data.sequence : "--"}`;
+    if (seenEl) seenEl.innerText = new Date(imuLastPacketMs).toLocaleTimeString();
+
+    const a = data.accel_mps2 || {};
+    const g = data.gyro_deg_s || {};
+    const m = data.mag_ut || {};
+
+    if (a.x !== undefined) setMetricText("imuAccelX", Number(a.x).toFixed(2));
+    if (a.y !== undefined) setMetricText("imuAccelY", Number(a.y).toFixed(2));
+    if (a.z !== undefined) setMetricText("imuAccelZ", Number(a.z).toFixed(2));
+    if (g.x !== undefined) setMetricText("imuGyroX", Number(g.x).toFixed(2));
+    if (g.y !== undefined) setMetricText("imuGyroY", Number(g.y).toFixed(2));
+    if (g.z !== undefined) setMetricText("imuGyroZ", Number(g.z).toFixed(2));
+    if (m.x !== undefined) setMetricText("imuMagX", Number(m.x).toFixed(1));
+    if (m.y !== undefined) setMetricText("imuMagY", Number(m.y).toFixed(1));
+    if (m.z !== undefined) setMetricText("imuMagZ", Number(m.z).toFixed(1));
+
+    if (a.x !== undefined || a.y !== undefined || a.z !== undefined) {
+        updateImuHorizon(a.x, a.y, a.z);
+    }
+
+    pushSparklineSample(imuHistory.ax, a.x, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.ay, a.y, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.az, a.z, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.gx, g.x, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.gy, g.y, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.gz, g.z, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.mx, m.x, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.my, m.y, IMU_SPARKLINE_WINDOW_MS);
+    pushSparklineSample(imuHistory.mz, m.z, IMU_SPARKLINE_WINDOW_MS);
+
+    renderSparklineSvg("imuAccelSparkline", [
+        { data: imuHistory.ax, color: "#00e5ff" },
+        { data: imuHistory.ay, color: "#3fb950" },
+        { data: imuHistory.az, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg("imuGyroSparkline", [
+        { data: imuHistory.gx, color: "#00e5ff" },
+        { data: imuHistory.gy, color: "#3fb950" },
+        { data: imuHistory.gz, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg("imuMagSparkline", [
+        { data: imuHistory.mx, color: "#00e5ff" },
+        { data: imuHistory.my, color: "#3fb950" },
+        { data: imuHistory.mz, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+
+    refreshImuStreamMeta();
+}
+
+function initImuWorkspace() {
+    renderSparklineSvg("imuAccelSparkline", [
+        { data: imuHistory.ax, color: "#00e5ff" },
+        { data: imuHistory.ay, color: "#3fb950" },
+        { data: imuHistory.az, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg("imuGyroSparkline", [
+        { data: imuHistory.gx, color: "#00e5ff" },
+        { data: imuHistory.gy, color: "#3fb950" },
+        { data: imuHistory.gz, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg("imuMagSparkline", [
+        { data: imuHistory.mx, color: "#00e5ff" },
+        { data: imuHistory.my, color: "#3fb950" },
+        { data: imuHistory.mz, color: "#ff9f1c" },
+    ], IMU_SPARKLINE_WINDOW_MS);
+    if (imuStaleInterval) clearInterval(imuStaleInterval);
+    imuStaleInterval = setInterval(refreshImuStreamMeta, 1000);
+    refreshImuStreamMeta();
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
     initShellUI();
     initMicroInteractions();
     initPowertrainControls();
+    initImuWorkspace();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -840,6 +993,13 @@ function handleIncomingEvent(topic, data) {
     else if (topic === "telemetry/lighting") {
         if (data.type === "status") {
             updateLightingTelemetry(data);
+        }
+    }
+
+    // 7.5 SENSORS (0x13 IMU)
+    else if (topic === "telemetry/sensors") {
+        if (data.type === "imu") {
+            updateImuTelemetry(data);
         }
     }
 

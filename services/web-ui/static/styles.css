@@ -1401,3 +1401,86 @@ body.alarm-active .alarm-frame-overlay {
         transition: none !important;
     }
 }
+
+/* ============================================================================
+ * Phase 5: Independent IMU & Sensors Workspace (0x13 IMU)
+ * ============================================================================ */
+
+.imu-empty-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    border-radius: 8px;
+    background-color: var(--deos-card);
+    border: 1px solid rgba(var(--deos-accent-rgb), 0.35);
+    color: var(--deos-text);
+    font-size: 0.85rem;
+}
+
+.imu-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 14px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+}
+
+.imu-horizon-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    background-color: var(--deos-surface);
+    border: 1px solid var(--deos-border);
+    border-radius: 8px;
+}
+#imuHorizonSvg {
+    width: 100%;
+    max-width: 220px;
+    height: auto;
+    display: block;
+}
+.svg-horizon-move {
+    transition: transform 0.14s ease-out;
+}
+
+.imu-axis-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+.imu-axis-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    font-family: var(--deos-font-mono);
+}
+.imu-axis-label.axis-x {
+    color: #00e5ff;
+}
+.imu-axis-label.axis-y {
+    color: #3fb950;
+}
+.imu-axis-label.axis-z {
+    color: #ff9f1c;
+}
+
+/* Reduced Motion Overrides for Phase 5 */
+:root[data-reduced-motion="true"] .svg-horizon-move {
+    transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .svg-horizon-move {
+        transition: none !important;
+    }
+}
