@@ -669,3 +669,216 @@ body {
         padding: 12px 0;
     }
 }
+
+/* ============================================================================
+ * Phase 2: Live Traffic HUD, ARQ Feedback, Micro-Animations & Safe E-Stop
+ * ============================================================================ */
+
+/* Traffic LEDs & pkt/s Counter */
+.hud-traffic-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+.traffic-led {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.16);
+    transition: background-color 0.08s ease, box-shadow 0.08s ease;
+    flex-shrink: 0;
+}
+.traffic-led.tx.lit {
+    background-color: #388bfd;
+    box-shadow: 0 0 8px rgba(56, 139, 253, 0.85);
+}
+.traffic-led.rx.lit {
+    background-color: #3fb950;
+    box-shadow: 0 0 8px rgba(63, 185, 80, 0.85);
+}
+
+/* ARQ Lifecycle Status Pill */
+.hud-arq-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    border: 1px solid var(--deos-border);
+    background-color: var(--deos-card);
+    color: var(--deos-text-dim);
+    white-space: nowrap;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.hud-arq-pill.arq-idle {
+    color: var(--deos-text-dim);
+    border-color: var(--deos-border);
+}
+.hud-arq-pill.arq-sent {
+    color: var(--deos-accent);
+    border-color: rgba(var(--deos-accent-rgb), 0.55);
+    background-color: var(--deos-accent-soft);
+}
+.hud-arq-pill.arq-retrying {
+    color: var(--deos-warning-text);
+    border-color: rgba(210, 153, 34, 0.65);
+    background-color: rgba(210, 153, 34, 0.14);
+}
+.hud-arq-pill.arq-acked {
+    color: var(--deos-success-text);
+    border-color: rgba(46, 160, 67, 0.65);
+    background-color: rgba(46, 160, 67, 0.16);
+}
+.hud-arq-pill.arq-error {
+    color: var(--deos-danger-text);
+    border-color: rgba(218, 54, 51, 0.7);
+    background-color: rgba(218, 54, 51, 0.18);
+}
+
+/* Reduced Motion Toggle Button */
+.hud-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+    color: var(--deos-text-dim);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 0.82rem;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.hud-icon-btn:hover {
+    color: #fff;
+    border-color: var(--deos-border-strong);
+}
+.hud-icon-btn.active {
+    color: var(--deos-accent);
+    border-color: var(--deos-accent);
+    background-color: var(--deos-accent-soft);
+}
+
+/* Value Change Flash */
+.metric-box.metric-flash {
+    border-color: var(--deos-accent);
+    box-shadow: 0 0 10px var(--deos-accent-glow);
+}
+
+/* Online Node Pulse-Ring */
+.status-pill.online {
+    position: relative;
+}
+.status-pill.online::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid var(--deos-success-text);
+    opacity: 0;
+    animation: pulse-ring 2.2s ease-out infinite;
+    pointer-events: none;
+}
+
+@keyframes pulse-ring {
+    0% {
+        transform: scale(0.75);
+        opacity: 0.85;
+    }
+    70% {
+        transform: scale(1.65);
+        opacity: 0;
+    }
+    100% {
+        transform: scale(1.65);
+        opacity: 0;
+    }
+}
+
+/* 2-Step Armed E-Stop */
+.btn-estop.armed {
+    background-color: #ff6b00;
+    border-color: #ffdd57;
+    color: #000000;
+    animation: estop-armed-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes estop-armed-pulse {
+    from {
+        box-shadow: 0 0 12px rgba(255, 107, 0, 0.7);
+    }
+    to {
+        box-shadow: 0 0 24px rgba(255, 221, 87, 0.95);
+    }
+}
+
+/* Viewport Alarm Frame Overlay */
+.alarm-frame-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1080;
+    opacity: 0;
+    box-shadow: inset 0 0 0 3px rgba(248, 81, 73, 0.85), inset 0 0 36px rgba(218, 54, 51, 0.45);
+    transition: opacity 0.2s ease;
+}
+body.alarm-active .alarm-frame-overlay {
+    opacity: 1;
+    animation: alarm-frame-pulse 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes alarm-frame-pulse {
+    from {
+        opacity: 0.45;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* Reduced Motion Accessibility (System Preference & Manual Toggle) */
+:root[data-reduced-motion="true"] .status-pill.online::after,
+:root[data-reduced-motion="true"] .btn-estop.armed,
+:root[data-reduced-motion="true"] body.alarm-active .alarm-frame-overlay {
+    animation: none !important;
+}
+:root[data-reduced-motion="true"] .app-sidebar,
+:root[data-reduced-motion="true"] .metric-box,
+:root[data-reduced-motion="true"] .traffic-led,
+:root[data-reduced-motion="true"] .accent-dot,
+:root[data-reduced-motion="true"] .alarm-frame-overlay {
+    transition: none !important;
+}
+:root[data-reduced-motion="true"] .metric-box.metric-flash {
+    box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .status-pill.online::after,
+    .btn-estop.armed,
+    body.alarm-active .alarm-frame-overlay {
+        animation: none !important;
+    }
+    .app-sidebar,
+    .metric-box,
+    .traffic-led,
+    .accent-dot,
+    .alarm-frame-overlay {
+        transition: none !important;
+    }
+    .metric-box.metric-flash {
+        box-shadow: none !important;
+    }
+}

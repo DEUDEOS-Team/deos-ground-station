@@ -118,6 +118,12 @@ function updateTopHudVehicleState(stateName) {
     const label = String(stateName || "UNKNOWN");
     badge.innerText = label;
     badge.className = `badge ${getStateBadgeClass(label)} hud-pill-value`;
+    const upper = label.toUpperCase();
+    if (upper === "FAULT") {
+        setAlarmFrame(true);
+    } else if (["STANDBY", "READY", "ACTIVE", "SAFE"].includes(upper) && !estopAlarmTimer) {
+        setAlarmFrame(false);
+    }
 }
 
 function updateTopHudVehicleMode(modeName) {
@@ -126,9 +132,204 @@ function updateTopHudVehicleMode(modeName) {
     badge.innerText = String(modeName || "--");
 }
 
+// === Phase 2: Micro-Animations, TX/RX HUD, ARQ Feedback & Safe E-Stop ===
+const ledTimers = { tx: null, rx: null };
+const rxPacketTimestamps = [];
+const arqPendingMeta = {};
+let estopArmed = false;
+let estopArmTimer = null;
+let estopAlarmTimer = null;
+let pktRateInterval = null;
+
+function isReducedMotionEnabled() {
+    if (document.documentElement.dataset.reducedMotion === "true") return true;
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function applyReducedMotion(enabled) {
+    const isReduced = Boolean(enabled);
+    if (isReduced) {
+        document.documentElement.dataset.reducedMotion = "true";
+    } else {
+        delete document.documentElement.dataset.reducedMotion;
+    }
+    const btn = document.getElementById("reducedMotionBtn");
+    if (btn) {
+        btn.classList.toggle("active", isReduced);
+        btn.setAttribute("aria-pressed", String(isReduced));
+        btn.title = isReduced ? "Reduced Motion: ON (click to enable animations)" : "Toggle Reduced Motion";
+        btn.innerHTML = isReduced
+            ? '<i class="fa-solid fa-ban"></i>'
+            : '<i class="fa-solid fa-person-running"></i>';
+    }
+}
+
+function toggleReducedMotion() {
+    const next = document.documentElement.dataset.reducedMotion !== "true";
+    applyReducedMotion(next);
+    try {
+        localStorage.setItem("deos_reduced_motion", String(next));
+    } catch (e) {}
+}
+
+function initMicroInteractions() {
+    let savedReduced = false;
+    try {
+        savedReduced = localStorage.getItem("deos_reduced_motion") === "true";
+    } catch (e) {}
+    applyReducedMotion(savedReduced);
+
+    if (pktRateInterval) clearInterval(pktRateInterval);
+    pktRateInterval = setInterval(refreshPktRate, 250);
+}
+
+function pulseTrafficLed(dir) {
+    const id = dir === "tx" ? "hudTxLed" : "hudRxLed";
+    const led = document.getElementById(id);
+    if (!led) return;
+    led.classList.add("lit");
+    if (ledTimers[dir]) clearTimeout(ledTimers[dir]);
+    ledTimers[dir] = setTimeout(() => {
+        led.classList.remove("lit");
+        ledTimers[dir] = null;
+    }, 150);
+}
+
+function recordRxPacket() {
+    rxPacketTimestamps.push(performance.now());
+    refreshPktRate();
+}
+
+function refreshPktRate() {
+    const now = performance.now();
+    const cutoff = now - 1000;
+    while (rxPacketTimestamps.length > 0 && rxPacketTimestamps[0] < cutoff) {
+        rxPacketTimestamps.shift();
+    }
+    const el = document.getElementById("hudPktRate");
+    if (el) {
+        el.innerText = `${rxPacketTimestamps.length} pkt/s`;
+    }
+}
+
+function flashMetric(elOrId) {
+    if (isReducedMotionEnabled()) return;
+    const el = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
+    if (!el) return;
+    const target = el.closest(".metric-box") || el;
+    target.classList.add("metric-flash");
+    if (target._flashTimer) clearTimeout(target._flashTimer);
+    target._flashTimer = setTimeout(() => {
+        target.classList.remove("metric-flash");
+        target._flashTimer = null;
+    }, 250);
+}
+
+function setMetricText(id, nextText) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const formatted = String(nextText);
+    if (el.innerText !== formatted) {
+        el.innerText = formatted;
+        flashMetric(el);
+    }
+}
+
+function setArqHudBadge(stateClass, label, iconClass = "fa-wave-square") {
+    const badge = document.getElementById("hudArqBadge");
+    if (!badge) return;
+    badge.className = `hud-arq-pill ${stateClass} tabular-nums`;
+    badge.innerHTML = `<i class="fa-solid ${iconClass} me-1"></i>${escapeHtml(label)}`;
+}
+
+function pruneStaleArqMeta() {
+    const now = performance.now();
+    Object.keys(arqPendingMeta).forEach(crc => {
+        if (now - arqPendingMeta[crc].sentAt > 30000) {
+            delete arqPendingMeta[crc];
+        }
+    });
+}
+
+function updateArqHud(data) {
+    if (!data || !data.status) return;
+    pruneStaleArqMeta();
+    const status = data.status;
+    const crc = data.crc || "";
+    const cmdName = data.frame_info?.command_name || "";
+
+    if (status === "SENT_AWAITING_ACK") {
+        pulseTrafficLed("tx");
+        if (crc) {
+            arqPendingMeta[crc] = { sentAt: performance.now(), cmdName };
+        }
+        setArqHudBadge("arq-sent", cmdName ? `SENT ${cmdName}...` : "SENT...", "fa-paper-plane");
+    } else if (status === "SENT_NO_ACK_REQUIRED") {
+        pulseTrafficLed("tx");
+        setArqHudBadge("arq-sent", cmdName ? `TX ${cmdName}` : "TX (No-ACK)", "fa-paper-plane");
+    } else if (status === "RETRYING") {
+        pulseTrafficLed("tx");
+        const meta = crc ? arqPendingMeta[crc] : null;
+        const attempt = data.attempt || "?";
+        setArqHudBadge(
+            "arq-retrying",
+            `RETRY #${attempt}${meta?.cmdName ? ` ${meta.cmdName}` : ""}`,
+            "fa-rotate"
+        );
+    } else if (status === "ACKED") {
+        pulseTrafficLed("rx");
+        const meta = crc ? arqPendingMeta[crc] : null;
+        let label = "ACKED";
+        if (meta) {
+            const rtt = Math.max(0, Math.round(performance.now() - meta.sentAt));
+            label = meta.cmdName ? `ACKED ${meta.cmdName} ${rtt}ms` : `ACKED ${rtt}ms`;
+            delete arqPendingMeta[crc];
+        }
+        setArqHudBadge("arq-acked", label, "fa-check");
+    } else if (status === "TIMEOUT") {
+        const meta = crc ? arqPendingMeta[crc] : null;
+        if (crc) delete arqPendingMeta[crc];
+        setArqHudBadge("arq-error", meta?.cmdName ? `TIMEOUT ${meta.cmdName}` : "TIMEOUT", "fa-clock");
+        showToast("ARQ Timeout", `No ACK received for ${meta?.cmdName || crc || "command"}`, "danger");
+    } else if (status === "ERROR_NO_HARDWARE") {
+        setArqHudBadge("arq-error", "NO HARDWARE", "fa-triangle-exclamation");
+    }
+}
+
+function disarmEStopButton() {
+    estopArmed = false;
+    if (estopArmTimer) {
+        clearTimeout(estopArmTimer);
+        estopArmTimer = null;
+    }
+    const btn = document.getElementById("estopBtn");
+    if (btn) {
+        btn.classList.remove("armed");
+        btn.innerHTML = '<i class="fa-solid fa-triangle-exclamation me-1"></i> EMERGENCY STOP';
+    }
+}
+
+function setAlarmFrame(active, autoClearMs = 0) {
+    if (estopAlarmTimer) {
+        clearTimeout(estopAlarmTimer);
+        estopAlarmTimer = null;
+    }
+    document.body.classList.toggle("alarm-active", Boolean(active));
+    if (active && autoClearMs > 0) {
+        estopAlarmTimer = setTimeout(() => {
+            estopAlarmTimer = null;
+            const stateBadge = document.getElementById("vehicleStateBadge");
+            if (!stateBadge || stateBadge.innerText.trim().toUpperCase() !== "FAULT") {
+                document.body.classList.remove("alarm-active");
+            }
+        }, autoClearMs);
+    }
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
     initShellUI();
+    initMicroInteractions();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -247,6 +448,8 @@ function handleIncomingEvent(topic, data) {
     }
 
     if (topic === "bus/trace") {
+        pulseTrafficLed("rx");
+        recordRxPacket();
         logPacket(topic, data);
         return;
     }
@@ -279,6 +482,7 @@ function handleIncomingEvent(topic, data) {
 
     // 0.1 COMMAND STATUS (ARQ & Hardware Errors)
     if (topic === "command/status") {
+        updateArqHud(data);
         logPacket(topic, data);
         if (data.status === "ERROR_NO_HARDWARE") {
             const resBox = document.getElementById("pingResultBox");
@@ -323,30 +527,30 @@ function handleIncomingEvent(topic, data) {
     // 2. TRACTION
     else if (topic === "telemetry/traction") {
         if (data.type === "status") {
-            document.getElementById("tracSpeedVal").innerText = data.speed_mps !== undefined ? data.speed_mps.toFixed(2) : "--";
-            document.getElementById("tracCurrentVal").innerText = data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--";
-            document.getElementById("tracInvTempVal").innerText = data.inverter_temp_c !== undefined ? data.inverter_temp_c.toFixed(1) : "--";
-            document.getElementById("tracMotTempVal").innerText = data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--";
+            setMetricText("tracSpeedVal", data.speed_mps !== undefined ? data.speed_mps.toFixed(2) : "--");
+            setMetricText("tracCurrentVal", data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--");
+            setMetricText("tracInvTempVal", data.inverter_temp_c !== undefined ? data.inverter_temp_c.toFixed(1) : "--");
+            setMetricText("tracMotTempVal", data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--");
         }
     }
 
     // 3. STEERING
     else if (topic === "telemetry/steering") {
         if (data.type === "status") {
-            document.getElementById("strAngleVal").innerText = data.angle_deg !== undefined ? data.angle_deg.toFixed(2) : "--";
-            document.getElementById("strYawVal").innerText = data.chassis_yaw_rate_deg_s !== undefined ? data.chassis_yaw_rate_deg_s.toFixed(2) : "--";
-            document.getElementById("strCurrentVal").innerText = data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--";
-            document.getElementById("strTempVal").innerText = data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--";
+            setMetricText("strAngleVal", data.angle_deg !== undefined ? data.angle_deg.toFixed(2) : "--");
+            setMetricText("strYawVal", data.chassis_yaw_rate_deg_s !== undefined ? data.chassis_yaw_rate_deg_s.toFixed(2) : "--");
+            setMetricText("strCurrentVal", data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--");
+            setMetricText("strTempVal", data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--");
         }
     }
 
     // 4. BRAKE
     else if (topic === "telemetry/brake") {
         if (data.type === "status") {
-            document.getElementById("brkPosVal").innerText = data.position_mm !== undefined ? data.position_mm.toFixed(2) : "--";
-            document.getElementById("brkForceVal").innerText = data.actuator_force_n !== undefined ? data.actuator_force_n.toFixed(0) : "--";
-            document.getElementById("brkAccelVal").innerText = data.chassis_long_accel_mps2 !== undefined ? data.chassis_long_accel_mps2.toFixed(2) : "--";
-            document.getElementById("brkEpbVal").innerText = data.park_brake_state === 1 ? "ENGAGED" : "RELEASED";
+            setMetricText("brkPosVal", data.position_mm !== undefined ? data.position_mm.toFixed(2) : "--");
+            setMetricText("brkForceVal", data.actuator_force_n !== undefined ? data.actuator_force_n.toFixed(0) : "--");
+            setMetricText("brkAccelVal", data.chassis_long_accel_mps2 !== undefined ? data.chassis_long_accel_mps2.toFixed(2) : "--");
+            setMetricText("brkEpbVal", data.park_brake_state === 1 ? "ENGAGED" : "RELEASED");
         }
     }
 
@@ -356,12 +560,12 @@ function handleIncomingEvent(topic, data) {
         const prefix = isAux ? "bmsAux" : "bmsMain";
 
         if (data.type === "status") {
-            document.getElementById(`${prefix}Volt`).innerText = data.pack_voltage_v !== undefined ? data.pack_voltage_v.toFixed(1) : "--";
-            document.getElementById(`${prefix}Curr`).innerText = data.pack_current_a !== undefined ? data.pack_current_a.toFixed(1) : "--";
-            document.getElementById(`${prefix}Soc`).innerText = data.soc_pct !== undefined ? data.soc_pct.toFixed(1) : "--";
-            document.getElementById(`${prefix}MinCell`).innerText = data.min_cell_voltage_v !== undefined ? data.min_cell_voltage_v.toFixed(3) : "--";
-            document.getElementById(`${prefix}MaxCell`).innerText = data.max_cell_voltage_v !== undefined ? data.max_cell_voltage_v.toFixed(3) : "--";
-            document.getElementById(`${prefix}Temp`).innerText = data.bms_temp_c !== undefined ? data.bms_temp_c.toFixed(1) : "--";
+            setMetricText(`${prefix}Volt`, data.pack_voltage_v !== undefined ? data.pack_voltage_v.toFixed(1) : "--");
+            setMetricText(`${prefix}Curr`, data.pack_current_a !== undefined ? data.pack_current_a.toFixed(1) : "--");
+            setMetricText(`${prefix}Soc`, data.soc_pct !== undefined ? data.soc_pct.toFixed(1) : "--");
+            setMetricText(`${prefix}MinCell`, data.min_cell_voltage_v !== undefined ? data.min_cell_voltage_v.toFixed(3) : "--");
+            setMetricText(`${prefix}MaxCell`, data.max_cell_voltage_v !== undefined ? data.max_cell_voltage_v.toFixed(3) : "--");
+            setMetricText(`${prefix}Temp`, data.bms_temp_c !== undefined ? data.bms_temp_c.toFixed(1) : "--");
         } else if (data.type === "cell_voltage_item") {
             updateCellVoltageRow(data.cell_index, data.voltage_v);
             document.getElementById("cellStreamStatus").className = "badge bg-warning";
@@ -857,7 +1061,22 @@ function sendSetMode(targetMode) {
 }
 
 function triggerEStop() {
-    if (!confirm("Are you sure you want to TRIGGER EMERGENCY STOP?")) return;
+    if (!estopArmed) {
+        estopArmed = true;
+        const btn = document.getElementById("estopBtn");
+        if (btn) {
+            btn.classList.add("armed");
+            btn.innerHTML = '<i class="fa-solid fa-triangle-exclamation me-1"></i> CONFIRM E-STOP!';
+        }
+        showToast("E-Stop Armed", "Click E-STOP again within 4s to confirm", "warning");
+        if (estopArmTimer) clearTimeout(estopArmTimer);
+        estopArmTimer = setTimeout(disarmEStopButton, 4000);
+        return;
+    }
+
+    disarmEStopButton();
+    setAlarmFrame(true, 8000);
+    showToast("EMERGENCY STOP", "EMERGENCY STOP command transmitted", "danger");
     postCommand({
         destination: 0xFF,
         service: 0x00,
