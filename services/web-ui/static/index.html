@@ -6,7 +6,7 @@
     <title>DEOS Ground Control Station | v1.2 Master</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=3">
+    <link rel="stylesheet" href="/static/styles.css?v=4">
     <script>
         (function () {
             try {
@@ -213,7 +213,7 @@
                             <div class="card-body">
                                 <div class="mb-3">
                                     <label class="form-label text-secondary small">Target Node</label>
-                                    <select id="stateTargetNodeSelect" class="form-select form-select-sm bg-dark text-light border-secondary">
+                                    <select id="stateTargetNodeSelect" class="form-select form-select-sm bg-dark text-light border-secondary" onchange="syncSegmentedControls()">
                                         <option value="3" selected>0x03 - Main STM32 (VCU/Router)</option>
                                         <option value="255">0xFF - Global Broadcast (All Nodes)</option>
                                         <option value="16">0x10 - Traction ECU</option>
@@ -224,19 +224,19 @@
                                     </select>
                                 </div>
 
-                                <label class="form-label text-secondary">Set Target State (0x02)</label>
-                                <div class="btn-group w-100 mb-3" role="group">
-                                    <button class="btn btn-outline-warning btn-sm" onclick="sendSetState(1)">STANDBY</button>
-                                    <button class="btn btn-outline-info btn-sm" onclick="sendSetState(2)">READY</button>
-                                    <button class="btn btn-outline-success btn-sm" onclick="sendSetState(3)">ACTIVE</button>
-                                    <button class="btn btn-outline-secondary btn-sm" onclick="sendSetState(5)">SAFE</button>
+                                <label class="form-label text-secondary small mb-1">Set Target State (0x02)</label>
+                                <div class="segmented-control mb-3" id="stateSegmented" role="group" aria-label="Target State">
+                                    <button type="button" class="segmented-btn seg-amber" data-state="STANDBY" onclick="sendSetState(1)">STANDBY</button>
+                                    <button type="button" class="segmented-btn seg-accent" data-state="READY" onclick="sendSetState(2)">READY</button>
+                                    <button type="button" class="segmented-btn seg-success" data-state="ACTIVE" onclick="sendSetState(3)">ACTIVE</button>
+                                    <button type="button" class="segmented-btn seg-info" data-state="SAFE" onclick="sendSetState(5)">SAFE</button>
                                 </div>
 
-                                <label class="form-label text-secondary">Set Target Mode (0x04)</label>
-                                <div class="btn-group w-100" role="group">
-                                    <button class="btn btn-outline-light btn-sm" onclick="sendSetMode(0)">NORMAL</button>
-                                    <button class="btn btn-outline-warning btn-sm" onclick="sendSetMode(1)">MANUAL</button>
-                                    <button class="btn btn-outline-primary btn-sm" onclick="sendSetMode(2)">AUTO</button>
+                                <label class="form-label text-secondary small mb-1">Set Target Mode (0x04)</label>
+                                <div class="segmented-control" id="modeSegmented" role="group" aria-label="Target Mode">
+                                    <button type="button" class="segmented-btn seg-light" data-mode="NORMAL" onclick="sendSetMode(0)">NORMAL</button>
+                                    <button type="button" class="segmented-btn seg-amber" data-mode="MANUAL" onclick="sendSetMode(1)">MANUAL</button>
+                                    <button type="button" class="segmented-btn seg-accent" data-mode="AUTONOMOUS" onclick="sendSetMode(2)">AUTO</button>
                                 </div>
                             </div>
                         </div>
@@ -246,15 +246,22 @@
 
             <!-- 2. Powertrain (Traction / Steering / Brake) -->
             <section class="view-pane" id="powertrain" role="region" aria-label="Powertrain">
-                <div class="row">
+                <div class="powertrain-header">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="fa-solid fa-gauge-high text-accent"></i>
+                        <strong class="text-white">Powertrain Control Deck</strong>
+                    </div>
+                    <div class="small text-secondary tabular-nums">Traction (0x10) · Steering (0x11) · Brake (0x12)</div>
+                </div>
+                <div class="row g-3">
                     <!-- Traction -->
                     <div class="col-lg-4">
-                        <div class="card">
-                            <div class="card-header d-flex justify-content-between">
-                                <span><i class="fa-solid fa-car me-2"></i>Traction (0x10)</span>
+                        <div class="card h-100 mb-0">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="fa-solid fa-car me-2 text-accent"></i>Traction (0x10)</span>
                                 <span class="badge bg-secondary">0x01 TRACTION</span>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body d-flex flex-column">
                                 <div class="row g-2 mb-3">
                                     <div class="col-6">
                                         <div class="metric-box">
@@ -285,12 +292,40 @@
                                         </div>
                                     </div>
                                 </div>
-                                <hr class="border-secondary">
-                                <div class="mb-2">
-                                    <label class="form-label text-secondary small">Set Target Speed (m/s)</label>
-                                    <div class="input-group">
-                                        <input type="number" step="0.1" class="form-control" id="targetSpeedInput" value="5.0">
-                                        <button class="btn btn-deos" onclick="sendSetSpeed()">SET SPEED</button>
+
+                                <div class="mb-3">
+                                    <div class="d-flex justify-content-between small text-secondary mb-1 tabular-nums">
+                                        <span>Actual vs Target Speed</span>
+                                        <span id="tracTargetReadout">Target: 5.0 m/s</span>
+                                    </div>
+                                    <div class="target-compare-track">
+                                        <div id="tracSpeedCurrentBar" class="target-compare-fill"></div>
+                                        <div id="tracSpeedTargetMarker" class="target-compare-marker" style="left: 33.3%;"></div>
+                                    </div>
+                                </div>
+
+                                <div class="sparkline-card mb-3">
+                                    <div class="sparkline-legend">
+                                        <span><span class="sparkline-dot" style="background: var(--deos-accent);"></span>Speed</span>
+                                        <span><span class="sparkline-dot" style="background: #ff9f1c;"></span>Current</span>
+                                        <span class="text-secondary">30s</span>
+                                    </div>
+                                    <svg id="tracSparklineSvg" class="sparkline-svg" viewBox="0 0 280 56" preserveAspectRatio="none" aria-label="Traction 30 second sparkline"></svg>
+                                </div>
+
+                                <div class="mt-auto">
+                                    <hr class="border-secondary mt-0">
+                                    <label class="form-label text-secondary small mb-1" for="targetSpeedSlider">Set Target Speed (0 to 15 m/s)</label>
+                                    <input type="range" class="deos-range mb-2" id="targetSpeedSlider" min="0" max="15" step="0.1" value="5.0" oninput="syncSpeedControl(this.value, 'slider')">
+                                    <div class="preset-btn-row mb-2" id="speedPresetRow">
+                                        <button type="button" class="preset-btn" data-speed="0" onclick="setSpeedPreset(0)">0 m/s</button>
+                                        <button type="button" class="preset-btn" data-speed="2" onclick="setSpeedPreset(2)">2 m/s</button>
+                                        <button type="button" class="preset-btn active" data-speed="5" onclick="setSpeedPreset(5)">5 m/s</button>
+                                        <button type="button" class="preset-btn" data-speed="10" onclick="setSpeedPreset(10)">10 m/s</button>
+                                    </div>
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" step="0.1" class="form-control tabular-nums" id="targetSpeedInput" value="5.0" oninput="syncSpeedControl(this.value, 'input')">
+                                        <button type="button" class="btn btn-deos" onclick="sendSetSpeed()">SET SPEED</button>
                                     </div>
                                 </div>
                             </div>
@@ -299,12 +334,15 @@
 
                     <!-- Steering -->
                     <div class="col-lg-4">
-                        <div class="card">
-                            <div class="card-header d-flex justify-content-between">
-                                <span><i class="fa-solid fa-dharmachakra me-2"></i>Steering (0x11)</span>
-                                <span class="badge bg-secondary">0x02 STEERING</span>
+                        <div class="card h-100 mb-0">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="fa-solid fa-dharmachakra me-2 text-accent"></i>Steering (0x11)</span>
+                                <div class="d-flex align-items-center gap-1">
+                                    <span id="strTrackingBadge" class="badge bg-secondary">IDLE</span>
+                                    <span class="badge bg-secondary">0x02</span>
+                                </div>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body d-flex flex-column">
                                 <div class="row g-2 mb-3">
                                     <div class="col-6">
                                         <div class="metric-box">
@@ -335,12 +373,45 @@
                                         </div>
                                     </div>
                                 </div>
-                                <hr class="border-secondary">
-                                <div class="mb-2">
-                                    <label class="form-label text-secondary small">Set Target Angle (deg, -28 to +28)</label>
-                                    <div class="input-group">
-                                        <input type="number" step="1" class="form-control" id="targetAngleInput" value="0.0">
-                                        <button class="btn btn-deos" onclick="sendSetAngle()">SET ANGLE</button>
+
+                                <div class="steering-svg-stage mb-3">
+                                    <svg id="steeringGaugeSvg" viewBox="0 0 260 112" role="img" aria-label="Steering wheel and front tires angle gauge">
+                                        <!-- Front Axle -->
+                                        <line x1="48" y1="54" x2="152" y2="54" stroke="rgba(255,255,255,0.22)" stroke-width="4" stroke-linecap="round" />
+                                        <text x="100" y="16" text-anchor="middle" fill="#8b949e" font-size="9" letter-spacing="1.5" font-family="monospace">FRONT AXLE</text>
+                                        <!-- Left Front Tire -->
+                                        <g id="svgSteerWheelL" class="svg-steer-rotate" style="transform-origin: 48px 54px;">
+                                            <rect x="38" y="28" width="20" height="52" rx="6" fill="#161b22" stroke="var(--deos-accent)" stroke-width="2" />
+                                            <line x1="48" y1="34" x2="48" y2="74" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" stroke-dasharray="4 3" />
+                                        </g>
+                                        <!-- Right Front Tire -->
+                                        <g id="svgSteerWheelR" class="svg-steer-rotate" style="transform-origin: 152px 54px;">
+                                            <rect x="142" y="28" width="20" height="52" rx="6" fill="#161b22" stroke="var(--deos-accent)" stroke-width="2" />
+                                            <line x1="152" y1="34" x2="152" y2="74" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" stroke-dasharray="4 3" />
+                                        </g>
+                                        <!-- Steering Wheel Indicator -->
+                                        <g id="svgSteeringWheel" class="svg-steer-rotate" style="transform-origin: 214px 54px;">
+                                            <circle cx="214" cy="54" r="32" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="6" />
+                                            <line x1="214" y1="22" x2="214" y2="54" stroke="var(--deos-accent)" stroke-width="4" stroke-linecap="round" />
+                                            <line x1="184" y1="62" x2="214" y2="54" stroke="rgba(255,255,255,0.35)" stroke-width="4" stroke-linecap="round" />
+                                            <line x1="244" y1="62" x2="214" y2="54" stroke="rgba(255,255,255,0.35)" stroke-width="4" stroke-linecap="round" />
+                                            <circle cx="214" cy="54" r="6" fill="#0f131a" stroke="var(--deos-accent)" stroke-width="2" />
+                                        </g>
+                                        <text id="svgSteerAngleLabel" x="100" y="102" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700" font-family="monospace">0.00°</text>
+                                        <text x="214" y="102" text-anchor="middle" fill="#8b949e" font-size="9" letter-spacing="1" font-family="monospace">WHEEL</text>
+                                    </svg>
+                                </div>
+
+                                <div class="mt-auto">
+                                    <hr class="border-secondary mt-0">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label class="form-label text-secondary small mb-0" for="targetAngleSlider">Target Angle (-28° to +28°)</label>
+                                        <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="centerSteeringAngle()">0° Center</button>
+                                    </div>
+                                    <input type="range" class="deos-range mb-2" id="targetAngleSlider" min="-28" max="28" step="0.5" value="0" oninput="syncAngleControl(this.value, 'slider')">
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" step="0.5" min="-28" max="28" class="form-control tabular-nums" id="targetAngleInput" value="0.0" oninput="syncAngleControl(this.value, 'input')">
+                                        <button type="button" class="btn btn-deos" onclick="sendSetAngle()">SET ANGLE</button>
                                     </div>
                                 </div>
                             </div>
@@ -349,12 +420,12 @@
 
                     <!-- Brake -->
                     <div class="col-lg-4">
-                        <div class="card">
-                            <div class="card-header d-flex justify-content-between">
-                                <span><i class="fa-solid fa-stop me-2"></i>Brake (0x12)</span>
+                        <div class="card h-100 mb-0">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="fa-solid fa-stop me-2 text-danger"></i>Brake (0x12)</span>
                                 <span class="badge bg-secondary">0x03 BRAKE</span>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body d-flex flex-column">
                                 <div class="row g-2 mb-3">
                                     <div class="col-6">
                                         <div class="metric-box">
@@ -385,17 +456,39 @@
                                         </div>
                                     </div>
                                 </div>
-                                <hr class="border-secondary">
-                                <div class="mb-2">
-                                    <label class="form-label text-secondary small">Set Brake Demand (0 to 100 %)</label>
-                                    <div class="input-group">
-                                        <input type="number" step="5" class="form-control" id="targetDemandInput" value="0">
-                                        <button class="btn btn-deos" onclick="sendSetBrakeDemand()">SET DEMAND</button>
+
+                                <div class="mb-3">
+                                    <div class="d-flex justify-content-between small text-secondary mb-1 tabular-nums">
+                                        <span>Commanded Brake Demand</span>
+                                        <span id="brkDemandLabel">0 %</span>
+                                    </div>
+                                    <div class="brake-demand-track">
+                                        <div id="brkDemandBar" class="brake-demand-fill"></div>
                                     </div>
                                 </div>
-                                <div class="d-flex gap-2 mt-2">
-                                    <button class="btn btn-outline-warning flex-grow-1" onclick="sendSetParkBrake(1)">ENGAGE EPB</button>
-                                    <button class="btn btn-outline-secondary flex-grow-1" onclick="sendSetParkBrake(0)">RELEASE EPB</button>
+
+                                <div class="mt-auto">
+                                    <hr class="border-secondary mt-0">
+                                    <label class="form-label text-secondary small mb-1" for="targetDemandSlider">Set Brake Demand (0 to 100 %)</label>
+                                    <input type="range" class="deos-range deos-range-brake mb-2" id="targetDemandSlider" min="0" max="100" step="1" value="0" oninput="syncBrakeDemandControl(this.value, 'slider')">
+                                    <div class="preset-btn-row mb-2" id="brakePresetRow">
+                                        <button type="button" class="preset-btn active" data-brake="0" onclick="setBrakeDemandPreset(0)">0%</button>
+                                        <button type="button" class="preset-btn" data-brake="25" onclick="setBrakeDemandPreset(25)">25%</button>
+                                        <button type="button" class="preset-btn" data-brake="50" onclick="setBrakeDemandPreset(50)">50%</button>
+                                        <button type="button" class="preset-btn" data-brake="100" onclick="setBrakeDemandPreset(100)">100%</button>
+                                    </div>
+                                    <div class="input-group input-group-sm">
+                                        <input type="number" step="5" min="0" max="100" class="form-control tabular-nums" id="targetDemandInput" value="0" oninput="syncBrakeDemandControl(this.value, 'input')">
+                                        <button type="button" class="btn btn-deos" onclick="sendSetBrakeDemand()">SET DEMAND</button>
+                                    </div>
+                                    <div class="d-flex gap-2 mt-2">
+                                        <button type="button" id="btnEpbEngage" class="btn epb-btn flex-grow-1" onclick="sendSetParkBrake(1)">
+                                            <i class="fa-solid fa-lock me-1"></i> ENGAGE EPB
+                                        </button>
+                                        <button type="button" id="btnEpbRelease" class="btn epb-btn flex-grow-1" onclick="sendSetParkBrake(0)">
+                                            <i class="fa-solid fa-lock-open me-1"></i> RELEASE EPB
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1100,7 +1193,7 @@
     <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/static/app.js?v=17"></script>
+    <script src="/static/app.js?v=18"></script>
 </body>
 </html>
 

@@ -326,10 +326,224 @@ function setAlarmFrame(active, autoClearMs = 0) {
     }
 }
 
+// === Phase 4: Powertrain Controls, Sparklines, Steering SVG & Segmented Controls ===
+const nodeLatestState = {};
+const nodeLatestMode = {};
+const TRAC_SPARKLINE_WINDOW_MS = 30000;
+const tracHistory = { speed: [], current: [] };
+let latestTracSpeed = 0;
+
+function syncSegmentedControls() {
+    const targetSelect = document.getElementById("stateTargetNodeSelect");
+    const rawTarget = targetSelect ? parseInt(targetSelect.value, 10) : 0x03;
+    const lookupNode = rawTarget === 0xFF ? 0x03 : rawTarget;
+
+    const activeState = String(nodeLatestState[lookupNode] || "").toUpperCase();
+    document.querySelectorAll("#stateSegmented .segmented-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-state") === activeState);
+    });
+
+    const activeMode = String(nodeLatestMode[lookupNode] || "").toUpperCase();
+    document.querySelectorAll("#modeSegmented .segmented-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-mode") === activeMode);
+    });
+}
+
+function pushSparklineSample(arr, value, windowMs = TRAC_SPARKLINE_WINDOW_MS) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return;
+    const now = Date.now();
+    arr.push({ t: now, v: num });
+    const cutoff = now - windowMs;
+    while (arr.length > 0 && arr[0].t < cutoff) {
+        arr.shift();
+    }
+}
+
+function renderSparklineSvg(svgId, seriesList, windowMs = TRAC_SPARKLINE_WINDOW_MS) {
+    const svg = document.getElementById(svgId);
+    if (!svg) return;
+    const width = 280;
+    const height = 56;
+    const padY = 5;
+    const now = Date.now();
+    const minT = now - windowMs;
+
+    const allValues = [];
+    seriesList.forEach(s => {
+        const cutoff = minT;
+        while (s.data.length > 0 && s.data[0].t < cutoff) {
+            s.data.shift();
+        }
+        s.data.forEach(pt => allValues.push(pt.v));
+    });
+
+    if (allValues.length === 0) {
+        svg.innerHTML = `<line x1="0" y1="${height - padY}" x2="${width}" y2="${height - padY}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 3" />`;
+        return;
+    }
+
+    const parts = [
+        `<line x1="0" y1="${height / 2}" x2="${width}" y2="${height / 2}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />`
+    ];
+
+    seriesList.forEach(s => {
+        if (!s.data.length) return;
+        const vals = s.data.map(pt => pt.v);
+        let minV = s.min !== undefined ? s.min : Math.min(...vals);
+        let maxV = s.max !== undefined ? s.max : Math.max(...vals);
+        if (Math.abs(maxV - minV) < 1e-6) {
+            minV -= 1;
+            maxV += 1;
+        }
+        const spanV = maxV - minV;
+        const points = s.data.map(pt => {
+            const x = Math.max(0, Math.min(width, ((pt.t - minT) / windowMs) * width));
+            const y = height - padY - ((pt.v - minV) / spanV) * (height - padY * 2);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        if (points.length === 1) {
+            const [px, py] = points[0].split(",");
+            parts.push(`<circle cx="${px}" cy="${py}" r="2.5" fill="${s.color}" />`);
+        } else {
+            parts.push(
+                `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 1.8}" stroke-linejoin="round" stroke-linecap="round" points="${points.join(" ")}" />`
+            );
+        }
+    });
+
+    svg.innerHTML = parts.join("");
+}
+
+function updateTractionCompareBar(currentSpeed, targetSpeed) {
+    const maxScale = 15;
+    const curVal = Number.isFinite(Number(currentSpeed)) ? Math.max(0, Number(currentSpeed)) : 0;
+    const tgtVal = Number.isFinite(Number(targetSpeed)) ? Math.max(0, Number(targetSpeed)) : 0;
+
+    const curBar = document.getElementById("tracSpeedCurrentBar");
+    const tgtMarker = document.getElementById("tracSpeedTargetMarker");
+    const tgtReadout = document.getElementById("tracTargetReadout");
+
+    if (curBar) curBar.style.width = `${Math.min(100, (curVal / maxScale) * 100).toFixed(1)}%`;
+    if (tgtMarker) tgtMarker.style.left = `${Math.min(100, (tgtVal / maxScale) * 100).toFixed(1)}%`;
+    if (tgtReadout) tgtReadout.innerText = `Target: ${tgtVal.toFixed(1)} m/s`;
+}
+
+function syncSpeedControl(val, source = "slider") {
+    const num = parseFloat(val);
+    if (!Number.isFinite(num)) return;
+    const clamped = Math.max(0, Math.min(15, num));
+    const slider = document.getElementById("targetSpeedSlider");
+    const input = document.getElementById("targetSpeedInput");
+    if (source !== "slider" && slider) slider.value = String(clamped);
+    if (source !== "input" && input) input.value = clamped.toFixed(1);
+
+    document.querySelectorAll("#speedPresetRow .preset-btn").forEach(btn => {
+        const pv = parseFloat(btn.getAttribute("data-speed"));
+        btn.classList.toggle("active", Math.abs(pv - clamped) < 0.05);
+    });
+    updateTractionCompareBar(latestTracSpeed, clamped);
+}
+
+function setSpeedPreset(val) {
+    syncSpeedControl(val, "preset");
+}
+
+function syncAngleControl(val, source = "slider") {
+    const num = parseFloat(val);
+    if (!Number.isFinite(num)) return;
+    const clamped = Math.max(-28, Math.min(28, num));
+    const slider = document.getElementById("targetAngleSlider");
+    const input = document.getElementById("targetAngleInput");
+    if (source !== "slider" && slider) slider.value = String(clamped);
+    if (source !== "input" && input) input.value = clamped.toFixed(1);
+}
+
+function centerSteeringAngle() {
+    syncAngleControl(0, "preset");
+    sendSetAngle();
+}
+
+function updateSteeringVisual(angleDeg, isTracking) {
+    const num = Number.isFinite(Number(angleDeg)) ? Number(angleDeg) : 0;
+    const wheelAngle = Math.max(-35, Math.min(35, num));
+    const leftTire = document.getElementById("svgSteerWheelL");
+    const rightTire = document.getElementById("svgSteerWheelR");
+    const steerWheel = document.getElementById("svgSteeringWheel");
+    const label = document.getElementById("svgSteerAngleLabel");
+    const badge = document.getElementById("strTrackingBadge");
+
+    if (leftTire) leftTire.style.transform = `rotate(${wheelAngle}deg)`;
+    if (rightTire) rightTire.style.transform = `rotate(${wheelAngle}deg)`;
+    if (steerWheel) steerWheel.style.transform = `rotate(${wheelAngle * 4}deg)`;
+    if (label) label.textContent = `${num.toFixed(2)}°`;
+    if (badge) {
+        if (isTracking) {
+            badge.className = "badge bg-success";
+            badge.innerText = "TRACKING";
+        } else {
+            badge.className = "badge bg-secondary";
+            badge.innerText = "IDLE";
+        }
+    }
+}
+
+function updateBrakeDemandBar(pct) {
+    const clamped = Number.isFinite(Number(pct)) ? Math.max(0, Math.min(100, Number(pct))) : 0;
+    const bar = document.getElementById("brkDemandBar");
+    const lbl = document.getElementById("brkDemandLabel");
+    if (bar) bar.style.width = `${clamped.toFixed(0)}%`;
+    if (lbl) lbl.innerText = `${clamped.toFixed(0)} %`;
+}
+
+function syncBrakeDemandControl(val, source = "slider") {
+    const num = parseFloat(val);
+    if (!Number.isFinite(num)) return;
+    const clamped = Math.max(0, Math.min(100, num));
+    const slider = document.getElementById("targetDemandSlider");
+    const input = document.getElementById("targetDemandInput");
+    if (source !== "slider" && slider) slider.value = String(clamped);
+    if (source !== "input" && input) input.value = String(Math.round(clamped));
+
+    document.querySelectorAll("#brakePresetRow .preset-btn").forEach(btn => {
+        const pv = parseFloat(btn.getAttribute("data-brake"));
+        btn.classList.toggle("active", Math.abs(pv - clamped) < 0.5);
+    });
+    updateBrakeDemandBar(clamped);
+}
+
+function setBrakeDemandPreset(val) {
+    syncBrakeDemandControl(val, "preset");
+}
+
+function updateEpbButtons(parkBrakeState) {
+    const btnEngage = document.getElementById("btnEpbEngage");
+    const btnRelease = document.getElementById("btnEpbRelease");
+    if (!btnEngage || !btnRelease) return;
+    btnEngage.classList.toggle("epb-active-engaged", parkBrakeState === 1);
+    btnRelease.classList.toggle("epb-active-released", parkBrakeState === 0);
+}
+
+function initPowertrainControls() {
+    const speedInput = document.getElementById("targetSpeedInput");
+    if (speedInput) syncSpeedControl(speedInput.value, "init");
+    const angleInput = document.getElementById("targetAngleInput");
+    if (angleInput) syncAngleControl(angleInput.value, "init");
+    const brakeInput = document.getElementById("targetDemandInput");
+    if (brakeInput) syncBrakeDemandControl(brakeInput.value, "init");
+    updateSteeringVisual(0, false);
+    renderSparklineSvg("tracSparklineSvg", [
+        { data: tracHistory.speed, color: "var(--deos-accent)" },
+        { data: tracHistory.current, color: "#ff9f1c" },
+    ]);
+    syncSegmentedControls();
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
     initShellUI();
     initMicroInteractions();
+    initPowertrainControls();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -516,11 +730,16 @@ function handleIncomingEvent(topic, data) {
         } else if (data.type === "subscribe_response") {
             handleSubscribeResponse(data);
         } else if (data.type === "mode_response") {
+            const modeLabel = data.mode_name || data.mode;
+            if (typeof data.source === "number") {
+                nodeLatestMode[data.source] = modeLabel;
+            }
             const modeBadge = document.getElementById("vehicleModeBadge");
             const currentMode = modeBadge ? modeBadge.innerText.trim() : "--";
             if (data.source === 0x03 || currentMode === "--") {
-                updateTopHudVehicleMode(data.mode_name || data.mode);
+                updateTopHudVehicleMode(modeLabel);
             }
+            syncSegmentedControls();
         }
     }
 
@@ -531,6 +750,20 @@ function handleIncomingEvent(topic, data) {
             setMetricText("tracCurrentVal", data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--");
             setMetricText("tracInvTempVal", data.inverter_temp_c !== undefined ? data.inverter_temp_c.toFixed(1) : "--");
             setMetricText("tracMotTempVal", data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--");
+
+            if (data.speed_mps !== undefined) {
+                latestTracSpeed = data.speed_mps;
+                pushSparklineSample(tracHistory.speed, data.speed_mps);
+            }
+            if (data.motor_current_a !== undefined) {
+                pushSparklineSample(tracHistory.current, data.motor_current_a);
+            }
+            const speedInput = document.getElementById("targetSpeedInput");
+            updateTractionCompareBar(latestTracSpeed, speedInput ? parseFloat(speedInput.value) : 0);
+            renderSparklineSvg("tracSparklineSvg", [
+                { data: tracHistory.speed, color: "var(--deos-accent)", min: 0 },
+                { data: tracHistory.current, color: "#ff9f1c", min: 0 },
+            ]);
         }
     }
 
@@ -541,6 +774,7 @@ function handleIncomingEvent(topic, data) {
             setMetricText("strYawVal", data.chassis_yaw_rate_deg_s !== undefined ? data.chassis_yaw_rate_deg_s.toFixed(2) : "--");
             setMetricText("strCurrentVal", data.motor_current_a !== undefined ? data.motor_current_a.toFixed(1) : "--");
             setMetricText("strTempVal", data.motor_temp_c !== undefined ? data.motor_temp_c.toFixed(1) : "--");
+            updateSteeringVisual(data.angle_deg, Boolean(data.is_tracking));
         }
     }
 
@@ -551,6 +785,7 @@ function handleIncomingEvent(topic, data) {
             setMetricText("brkForceVal", data.actuator_force_n !== undefined ? data.actuator_force_n.toFixed(0) : "--");
             setMetricText("brkAccelVal", data.chassis_long_accel_mps2 !== undefined ? data.chassis_long_accel_mps2.toFixed(2) : "--");
             setMetricText("brkEpbVal", data.park_brake_state === 1 ? "ENGAGED" : "RELEASED");
+            updateEpbButtons(data.park_brake_state);
         }
     }
 
@@ -871,6 +1106,8 @@ function markNodeSeen(nodeId, stateName = null, seenTimestampMs = Date.now()) {
     if (text) text.innerText = isFresh ? "ONLINE" : "OFFLINE";
     if (state && stateName !== null && stateName !== undefined) {
         state.innerHTML = `<span class="badge ${getStateBadgeClass(stateName)}">${stateName}</span>`;
+        nodeLatestState[nodeId] = stateName;
+        syncSegmentedControls();
     }
     if (nodeId === 0x03 && stateName !== null && stateName !== undefined) {
         updateTopHudVehicleState(stateName);
