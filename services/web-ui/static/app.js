@@ -604,10 +604,7 @@ function handleIncomingEvent(topic, data) {
     // 7. LIGHTING
     else if (topic === "telemetry/lighting") {
         if (data.type === "status") {
-            updateLightingBadge("Headlight", data.headlight, data.headlight_name);
-            updateLightingBadge("BrakeLight", data.brake_light, data.brake_light_name);
-            updateLightingBadge("TurnLeft", data.turn_left, data.turn_left_name);
-            updateLightingBadge("TurnRight", data.turn_right, data.turn_right_name);
+            updateLightingTelemetry(data);
         }
     }
 
@@ -980,11 +977,82 @@ function addFaultRow(f) {
     tbody.appendChild(tr);
 }
 
+// === Phase 3: Lighting Toggle Switches & 2D Vehicle SVG ===
+function onLightToggle(lightId, isOn) {
+    sendLightCmd(lightId, Boolean(isOn));
+}
+
+function applySvgLightState(ids, stateVal, forceBlink = false, steadyOnly = false) {
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove("light-on", "light-blinking");
+        if (!steadyOnly && (forceBlink || stateVal === 2)) {
+            el.classList.add("light-blinking");
+        } else if (stateVal === 1 || (steadyOnly && stateVal === 2)) {
+            el.classList.add("light-on");
+        }
+    });
+}
+
 function updateLightingBadge(prefix, stateVal, stateName) {
     const badge = document.getElementById(`badge${prefix}`);
     if (!badge) return;
-    badge.innerText = stateName || (stateVal === 1 ? "ON" : "OFF");
-    badge.className = stateVal === 1 ? "badge bg-success" : stateVal === 2 ? "badge bg-warning" : "badge bg-secondary";
+    badge.innerText = stateName || (stateVal === 1 ? "ON" : stateVal === 2 ? "BLINKING" : stateVal === 3 ? "FAULT" : "OFF");
+    if (stateVal === 1) {
+        badge.className = "badge bg-success";
+    } else if (stateVal === 2) {
+        badge.className = "badge bg-warning text-dark";
+    } else if (stateVal === 3) {
+        badge.className = "badge bg-danger";
+    } else {
+        badge.className = "badge bg-secondary";
+    }
+}
+
+function updateLightingTelemetry(data) {
+    updateLightingBadge("Headlight", data.headlight, data.headlight_name);
+    updateLightingBadge("BrakeLight", data.brake_light, data.brake_light_name);
+    updateLightingBadge("TurnLeft", data.turn_left, data.turn_left_name);
+    updateLightingBadge("TurnRight", data.turn_right, data.turn_right_name);
+    updateLightingBadge("Hazard", data.hazard, data.hazard_name);
+
+    const isLit = (v) => v === 1 || v === 2;
+    const toggleMap = [
+        ["toggleHeadlight", isLit(data.headlight)],
+        ["toggleBrakeLight", isLit(data.brake_light)],
+        ["toggleTurnLeft", isLit(data.turn_left)],
+        ["toggleTurnRight", isLit(data.turn_right)],
+    ];
+    toggleMap.forEach(([id, checked]) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = checked;
+    });
+    const allToggle = document.getElementById("toggleAllLights");
+    if (allToggle) {
+        allToggle.checked = toggleMap.every(([, checked]) => checked);
+    }
+
+    // 2D Top-Down Vehicle SVG Lamps
+    applySvgLightState(["svgHeadlightLeft", "svgHeadlightRight", "svgBeamLeft", "svgBeamRight"], data.headlight, false, true);
+    applySvgLightState(["svgBrakeLeft", "svgBrakeRight", "svgBrakeCenter", "svgBrakeGlow"], data.brake_light, false, true);
+
+    const hazardActive = isLit(data.hazard);
+    applySvgLightState(["svgTurnFL", "svgTurnRL"], data.turn_left, hazardActive, false);
+    applySvgLightState(["svgTurnFR", "svgTurnRR"], data.turn_right, hazardActive, false);
+
+    // Fault flags overlay
+    const faultBadge = document.getElementById("lightingFaultBadge");
+    if (faultBadge) {
+        const rawFlags = String(data.fault_flags ?? "0x00").trim();
+        const numericFlags = parseInt(rawFlags, rawFlags.toLowerCase().startsWith("0x") ? 16 : 10);
+        if (Number.isFinite(numericFlags) && numericFlags !== 0) {
+            faultBadge.innerHTML = `<i class="fa-solid fa-triangle-exclamation me-1"></i>FAULT: ${escapeHtml(rawFlags)}`;
+            faultBadge.classList.remove("d-none");
+        } else {
+            faultBadge.classList.add("d-none");
+        }
+    }
 }
 
 // REST Command API Helper

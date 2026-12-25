@@ -6,7 +6,7 @@
     <title>DEOS Ground Control Station | v1.2 Master</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=2">
+    <link rel="stylesheet" href="/static/styles.css?v=3">
     <script>
         (function () {
             try {
@@ -648,64 +648,79 @@
 
             <!-- 6. Lighting (Target: Main STM32 0x03) -->
             <section class="view-pane" id="lighting" role="region" aria-label="Lighting">
-                <div class="row">
-                    <div class="col-lg-6">
-                        <div class="card">
+                <div class="row g-3">
+                    <div class="col-lg-5">
+                        <div class="card h-100">
                             <div class="card-header d-flex justify-content-between align-items-center">
                                 <span><i class="fa-solid fa-lightbulb me-2 text-warning"></i>Lighting Control (DOC-ICD-SRV-LGHT-012)</span>
                                 <span class="badge bg-secondary">Target: 0x03 MAIN_STM32</span>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body d-flex flex-column justify-content-between">
                                 <div class="list-group mb-3">
-                                    <div class="list-group-item bg-dark border-secondary text-white d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>Headlights (0x01)</strong>
-                                            <div class="text-secondary small">Main driving illumination</div>
+                                    <div class="list-group-item lighting-control-row text-white d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa-regular fa-sun lighting-row-icon text-accent"></i>
+                                            <div>
+                                                <strong>Headlights (0x01)</strong>
+                                                <div class="text-secondary small">Main driving illumination</div>
+                                            </div>
                                         </div>
-                                        <div class="btn-group">
-                                            <button class="btn btn-sm btn-outline-success" onclick="sendLightCmd(1, true)">ON</button>
-                                            <button class="btn btn-sm btn-outline-secondary" onclick="sendLightCmd(1, false)">OFF</button>
-                                        </div>
+                                        <label class="deos-switch deos-switch-accent" aria-label="Toggle Headlights">
+                                            <input type="checkbox" id="toggleHeadlight" onchange="onLightToggle(1, this.checked)">
+                                            <span class="deos-switch-track"><span class="deos-switch-thumb"></span></span>
+                                        </label>
                                     </div>
-                                    <div class="list-group-item bg-dark border-secondary text-white d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>Brake Light (0x02)</strong>
-                                            <div class="text-secondary small">Rear deceleration stop lamp</div>
+                                    <div class="list-group-item lighting-control-row text-white d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa-solid fa-circle-stop lighting-row-icon text-danger"></i>
+                                            <div>
+                                                <strong>Brake Light (0x02)</strong>
+                                                <div class="text-secondary small">Rear deceleration stop lamp</div>
+                                            </div>
                                         </div>
-                                        <div class="btn-group">
-                                            <button class="btn btn-sm btn-outline-success" onclick="sendLightCmd(2, true)">ON</button>
-                                            <button class="btn btn-sm btn-outline-secondary" onclick="sendLightCmd(2, false)">OFF</button>
-                                        </div>
+                                        <label class="deos-switch deos-switch-danger" aria-label="Toggle Brake Light">
+                                            <input type="checkbox" id="toggleBrakeLight" onchange="onLightToggle(2, this.checked)">
+                                            <span class="deos-switch-track"><span class="deos-switch-thumb"></span></span>
+                                        </label>
                                     </div>
-                                    <div class="list-group-item bg-dark border-secondary text-white d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>Turn Signal Left (0x03)</strong>
-                                            <div class="text-secondary small">Left blinker</div>
+                                    <div class="list-group-item lighting-control-row text-white d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa-solid fa-arrow-left lighting-row-icon text-warning"></i>
+                                            <div>
+                                                <strong>Turn Signal Left (0x03)</strong>
+                                                <div class="text-secondary small">Left blinker</div>
+                                            </div>
                                         </div>
-                                        <div class="btn-group">
-                                            <button class="btn btn-sm btn-outline-success" onclick="sendLightCmd(3, true)">ON</button>
-                                            <button class="btn btn-sm btn-outline-secondary" onclick="sendLightCmd(3, false)">OFF</button>
-                                        </div>
+                                        <label class="deos-switch deos-switch-amber" aria-label="Toggle Turn Signal Left">
+                                            <input type="checkbox" id="toggleTurnLeft" onchange="onLightToggle(3, this.checked)">
+                                            <span class="deos-switch-track"><span class="deos-switch-thumb"></span></span>
+                                        </label>
                                     </div>
-                                    <div class="list-group-item bg-dark border-secondary text-white d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>Turn Signal Right (0x04)</strong>
-                                            <div class="text-secondary small">Right blinker</div>
+                                    <div class="list-group-item lighting-control-row text-white d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa-solid fa-arrow-right lighting-row-icon text-warning"></i>
+                                            <div>
+                                                <strong>Turn Signal Right (0x04)</strong>
+                                                <div class="text-secondary small">Right blinker</div>
+                                            </div>
                                         </div>
-                                        <div class="btn-group">
-                                            <button class="btn btn-sm btn-outline-success" onclick="sendLightCmd(4, true)">ON</button>
-                                            <button class="btn btn-sm btn-outline-secondary" onclick="sendLightCmd(4, false)">OFF</button>
-                                        </div>
+                                        <label class="deos-switch deos-switch-amber" aria-label="Toggle Turn Signal Right">
+                                            <input type="checkbox" id="toggleTurnRight" onchange="onLightToggle(4, this.checked)">
+                                            <span class="deos-switch-track"><span class="deos-switch-thumb"></span></span>
+                                        </label>
                                     </div>
-                                    <div class="list-group-item bg-dark border-secondary text-white d-flex justify-content-between align-items-center">
-                                        <div>
-                                            <strong>All Lights (0xFF)</strong>
-                                            <div class="text-secondary small">Global control</div>
+                                    <div class="list-group-item lighting-control-row text-white d-flex justify-content-between align-items-center">
+                                        <div class="d-flex align-items-center">
+                                            <i class="fa-solid fa-power-off lighting-row-icon text-success"></i>
+                                            <div>
+                                                <strong>All Lights (0xFF)</strong>
+                                                <div class="text-secondary small">Global master control</div>
+                                            </div>
                                         </div>
-                                        <div class="btn-group">
-                                            <button class="btn btn-sm btn-outline-success" onclick="sendLightCmd(255, true)">ALL ON</button>
-                                            <button class="btn btn-sm btn-outline-danger" onclick="sendLightCmd(255, false)">ALL OFF</button>
-                                        </div>
+                                        <label class="deos-switch deos-switch-global" aria-label="Toggle All Lights">
+                                            <input type="checkbox" id="toggleAllLights" onchange="onLightToggle(255, this.checked)">
+                                            <span class="deos-switch-track"><span class="deos-switch-thumb"></span></span>
+                                        </label>
                                     </div>
                                 </div>
                                 <button class="btn btn-outline-info w-100" onclick="sendGetLightingStatus()">
@@ -715,38 +730,131 @@
                         </div>
                     </div>
 
-                    <div class="col-lg-6">
-                        <div class="card">
-                            <div class="card-header"><i class="fa-solid fa-eye me-2"></i>Live Lighting Status Indicators</div>
+                    <div class="col-lg-7">
+                        <div class="card h-100">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="fa-solid fa-car-side me-2 text-accent"></i>2D Vehicle Lighting Visualizer</span>
+                                <small class="text-secondary">Top-Down Live Status</small>
+                            </div>
                             <div class="card-body">
-                                <div class="row g-3 text-center">
-                                    <div class="col-6">
-                                        <div class="p-3 border border-secondary rounded">
-                                            <i class="fa-regular fa-sun fa-2x mb-2 text-warning" id="iconHeadlight"></i>
-                                            <div>Headlight</div>
-                                            <span class="badge bg-secondary" id="badgeHeadlight">OFF</span>
-                                        </div>
+                                <div class="vehicle-svg-stage">
+                                    <span id="lightingFaultBadge" class="badge bg-danger lighting-fault-overlay d-none">
+                                        <i class="fa-solid fa-triangle-exclamation me-1"></i>FAULT: 0x00
+                                    </span>
+                                    <svg id="vehicleLightingSvg" viewBox="0 0 320 420" role="img" aria-label="2D Top-Down Vehicle Lighting Visualizer">
+                                        <defs>
+                                            <linearGradient id="headlightBeamGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+                                                <stop offset="0%" stop-color="#fff8d6" stop-opacity="0.78" />
+                                                <stop offset="55%" stop-color="#fffbe6" stop-opacity="0.22" />
+                                                <stop offset="100%" stop-color="#fffbe6" stop-opacity="0" />
+                                            </linearGradient>
+                                            <radialGradient id="brakeGlowGrad" cx="50%" cy="50%" r="50%">
+                                                <stop offset="0%" stop-color="#ff2a3c" stop-opacity="0.7" />
+                                                <stop offset="65%" stop-color="#ff2a3c" stop-opacity="0.2" />
+                                                <stop offset="100%" stop-color="#ff2a3c" stop-opacity="0" />
+                                            </radialGradient>
+                                            <filter id="glowWhite" x="-60%" y="-60%" width="220%" height="220%">
+                                                <feGaussianBlur stdDeviation="4" result="blur" />
+                                                <feMerge>
+                                                    <feMergeNode in="blur" />
+                                                    <feMergeNode in="SourceGraphic" />
+                                                </feMerge>
+                                            </filter>
+                                            <filter id="glowRed" x="-60%" y="-60%" width="220%" height="220%">
+                                                <feGaussianBlur stdDeviation="4.5" result="blur" />
+                                                <feMerge>
+                                                    <feMergeNode in="blur" />
+                                                    <feMergeNode in="SourceGraphic" />
+                                                </feMerge>
+                                            </filter>
+                                            <filter id="glowAmber" x="-80%" y="-80%" width="260%" height="260%">
+                                                <feGaussianBlur stdDeviation="4" result="blur" />
+                                                <feMerge>
+                                                    <feMergeNode in="blur" />
+                                                    <feMergeNode in="SourceGraphic" />
+                                                </feMerge>
+                                            </filter>
+                                        </defs>
+
+                                        <!-- Orientation labels -->
+                                        <text x="160" y="18" text-anchor="middle" fill="#6e7681" font-size="10" letter-spacing="2" font-family="monospace">FRONT</text>
+                                        <text x="160" y="408" text-anchor="middle" fill="#6e7681" font-size="10" letter-spacing="2" font-family="monospace">REAR</text>
+
+                                        <!-- Forward Headlight Beams -->
+                                        <polygon id="svgBeamLeft" class="svg-beam" points="108,104 134,104 150,24 66,24" fill="url(#headlightBeamGrad)" />
+                                        <polygon id="svgBeamRight" class="svg-beam" points="186,104 212,104 254,24 170,24" fill="url(#headlightBeamGrad)" />
+
+                                        <!-- Rear Brake Ambient Glow -->
+                                        <ellipse id="svgBrakeGlow" class="svg-brake-glow" cx="160" cy="366" rx="76" ry="26" fill="url(#brakeGlowGrad)" />
+
+                                        <!-- Tires -->
+                                        <rect x="82" y="128" width="14" height="44" rx="4" fill="#1b1f26" stroke="#30363d" />
+                                        <rect x="224" y="128" width="14" height="44" rx="4" fill="#1b1f26" stroke="#30363d" />
+                                        <rect x="82" y="284" width="14" height="44" rx="4" fill="#1b1f26" stroke="#30363d" />
+                                        <rect x="224" y="284" width="14" height="44" rx="4" fill="#1b1f26" stroke="#30363d" />
+
+                                        <!-- Side Mirrors -->
+                                        <path d="M94,166 L76,174 L78,184 L94,180 Z" fill="#12161d" stroke="#30363d" stroke-width="1" />
+                                        <path d="M226,166 L244,174 L242,184 L226,180 Z" fill="#12161d" stroke="#30363d" stroke-width="1" />
+
+                                        <!-- Vehicle Chassis Body -->
+                                        <path d="M122,96 Q160,84 198,96 Q224,106 226,138 L226,328 Q224,358 196,364 L124,364 Q96,358 94,328 L94,138 Q96,106 122,96 Z"
+                                              fill="#0d1117" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+                                        <!-- Hood creases -->
+                                        <path d="M124,114 Q160,108 196,114" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
+                                        <line x1="126" y1="118" x2="116" y2="162" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+                                        <line x1="194" y1="118" x2="204" y2="162" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+
+                                        <!-- Cabin / Windshield / Roof / Rear Window -->
+                                        <path d="M112,172 Q160,158 208,172 L202,204 Q160,196 118,204 Z"
+                                              fill="#15202b" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+                                        <rect x="116" y="206" width="88" height="84" rx="14"
+                                              fill="#090b0f" stroke="rgba(255,255,255,0.12)" stroke-width="1.2" />
+                                        <path d="M118,292 Q160,300 202,292 L196,320 Q160,328 124,320 Z"
+                                              fill="#15202b" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+
+                                        <!-- Center axis reticle -->
+                                        <line x1="160" y1="220" x2="160" y2="276" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+
+                                        <!-- Headlights (Front Left & Front Right) -->
+                                        <rect id="svgHeadlightLeft" class="svg-lamp-headlight" x="108" y="96" width="28" height="10" rx="4" />
+                                        <rect id="svgHeadlightRight" class="svg-lamp-headlight" x="184" y="96" width="28" height="10" rx="4" />
+
+                                        <!-- Brake Lamps (Rear Left, Center Stop Strip, Rear Right) -->
+                                        <rect id="svgBrakeLeft" class="svg-lamp-brake" x="108" y="354" width="32" height="9" rx="3" />
+                                        <rect id="svgBrakeCenter" class="svg-lamp-brake" x="145" y="356" width="30" height="5" rx="2" />
+                                        <rect id="svgBrakeRight" class="svg-lamp-brake" x="180" y="354" width="32" height="9" rx="3" />
+
+                                        <!-- Left Turn Signals (Front-Left & Rear-Left) -->
+                                        <rect id="svgTurnFL" class="svg-lamp-turn" x="95" y="106" width="11" height="16" rx="4" />
+                                        <rect id="svgTurnRL" class="svg-lamp-turn" x="95" y="339" width="11" height="16" rx="4" />
+
+                                        <!-- Right Turn Signals (Front-Right & Rear-Right) -->
+                                        <rect id="svgTurnFR" class="svg-lamp-turn" x="214" y="106" width="11" height="16" rx="4" />
+                                        <rect id="svgTurnRR" class="svg-lamp-turn" x="214" y="339" width="11" height="16" rx="4" />
+                                    </svg>
+                                </div>
+
+                                <div class="lighting-summary-strip">
+                                    <div class="lighting-summary-item">
+                                        <div class="lighting-summary-label">Headlight</div>
+                                        <span class="badge bg-secondary" id="badgeHeadlight">OFF</span>
                                     </div>
-                                    <div class="col-6">
-                                        <div class="p-3 border border-secondary rounded">
-                                            <i class="fa-solid fa-circle-exclamation fa-2x mb-2 text-danger" id="iconBrakeLight"></i>
-                                            <div>Brake Light</div>
-                                            <span class="badge bg-secondary" id="badgeBrakeLight">OFF</span>
-                                        </div>
+                                    <div class="lighting-summary-item">
+                                        <div class="lighting-summary-label">Brake</div>
+                                        <span class="badge bg-secondary" id="badgeBrakeLight">OFF</span>
                                     </div>
-                                    <div class="col-6">
-                                        <div class="p-3 border border-secondary rounded">
-                                            <i class="fa-solid fa-arrow-left fa-2x mb-2 text-warning" id="iconTurnLeft"></i>
-                                            <div>Turn Left</div>
-                                            <span class="badge bg-secondary" id="badgeTurnLeft">OFF</span>
-                                        </div>
+                                    <div class="lighting-summary-item">
+                                        <div class="lighting-summary-label">L-Turn</div>
+                                        <span class="badge bg-secondary" id="badgeTurnLeft">OFF</span>
                                     </div>
-                                    <div class="col-6">
-                                        <div class="p-3 border border-secondary rounded">
-                                            <i class="fa-solid fa-arrow-right fa-2x mb-2 text-warning" id="iconTurnRight"></i>
-                                            <div>Turn Right</div>
-                                            <span class="badge bg-secondary" id="badgeTurnRight">OFF</span>
-                                        </div>
+                                    <div class="lighting-summary-item">
+                                        <div class="lighting-summary-label">R-Turn</div>
+                                        <span class="badge bg-secondary" id="badgeTurnRight">OFF</span>
+                                    </div>
+                                    <div class="lighting-summary-item">
+                                        <div class="lighting-summary-label">Hazard</div>
+                                        <span class="badge bg-secondary" id="badgeHazard">OFF</span>
                                     </div>
                                 </div>
                             </div>
@@ -992,7 +1100,7 @@
     <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/static/app.js?v=16"></script>
+    <script src="/static/app.js?v=17"></script>
 </body>
 </html>
 

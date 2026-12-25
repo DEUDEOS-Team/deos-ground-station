@@ -882,3 +882,242 @@ body.alarm-active .alarm-frame-overlay {
         box-shadow: none !important;
     }
 }
+
+/* ============================================================================
+ * Phase 3: Lighting Toggle Switches & 2D Top-Down Vehicle SVG Visualizer
+ * ============================================================================ */
+
+/* Modern iOS/Android Sliding Toggle Switch */
+.deos-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+    margin: 0;
+}
+.deos-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+.deos-switch-track {
+    position: relative;
+    width: 46px;
+    height: 24px;
+    background-color: rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--deos-border-strong);
+    border-radius: 999px;
+    transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.deos-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    background-color: #d0d7de;
+    border-radius: 50%;
+    transition: transform 0.18s ease, background-color 0.18s ease;
+}
+.deos-switch input:checked + .deos-switch-track .deos-switch-thumb {
+    transform: translateX(22px);
+    background-color: #ffffff;
+}
+.deos-switch input:focus-visible + .deos-switch-track {
+    outline: 2px solid var(--deos-accent);
+    outline-offset: 2px;
+}
+
+.deos-switch-accent input:checked + .deos-switch-track {
+    background-color: var(--deos-accent);
+    border-color: var(--deos-accent);
+    box-shadow: 0 0 10px var(--deos-accent-glow);
+}
+.deos-switch-accent input:checked + .deos-switch-track .deos-switch-thumb {
+    background-color: #000000;
+}
+
+.deos-switch-danger input:checked + .deos-switch-track {
+    background-color: #ff2a3c;
+    border-color: #ff2a3c;
+    box-shadow: 0 0 10px rgba(255, 42, 60, 0.55);
+}
+
+.deos-switch-amber input:checked + .deos-switch-track {
+    background-color: #ff9f1c;
+    border-color: #ff9f1c;
+    box-shadow: 0 0 10px rgba(255, 159, 28, 0.55);
+}
+.deos-switch-amber input:checked + .deos-switch-track .deos-switch-thumb {
+    background-color: #000000;
+}
+
+.deos-switch-global input:checked + .deos-switch-track {
+    background-color: var(--deos-success-text);
+    border-color: var(--deos-success-text);
+    box-shadow: 0 0 10px rgba(63, 185, 80, 0.55);
+}
+.deos-switch-global input:checked + .deos-switch-track .deos-switch-thumb {
+    background-color: #000000;
+}
+
+.lighting-control-row {
+    background-color: var(--deos-elevated) !important;
+    border-color: var(--deos-border) !important;
+    padding: 12px 16px;
+}
+.lighting-control-row .lighting-row-icon {
+    width: 22px;
+    text-align: center;
+    margin-right: 10px;
+}
+
+/* 2D Vehicle SVG Stage */
+.vehicle-svg-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 52%, rgba(255, 255, 255, 0.04) 0%, #05070a 58%, #000000 100%);
+    border: 1px solid var(--deos-border);
+    border-radius: 8px;
+    padding: 10px;
+    min-height: 360px;
+    overflow: hidden;
+}
+#vehicleLightingSvg {
+    width: 100%;
+    max-width: 290px;
+    height: auto;
+    display: block;
+}
+
+.lighting-fault-overlay {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    font-family: var(--deos-font-mono);
+    font-size: 0.72rem;
+    padding: 5px 10px;
+}
+
+/* SVG Light States */
+.svg-beam {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    pointer-events: none;
+}
+.svg-beam.light-on {
+    opacity: 0.92;
+}
+
+.svg-brake-glow {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    pointer-events: none;
+}
+.svg-brake-glow.light-on {
+    opacity: 0.85;
+}
+
+.svg-lamp-headlight {
+    fill: #2c313a;
+    stroke: #495057;
+    stroke-width: 1;
+    transition: fill 0.16s ease;
+}
+.svg-lamp-headlight.light-on {
+    fill: #fffbe6;
+    stroke: #ffffff;
+    filter: url(#glowWhite);
+}
+
+.svg-lamp-brake {
+    fill: #3b1318;
+    stroke: #5c1e24;
+    stroke-width: 1;
+    transition: fill 0.16s ease;
+}
+.svg-lamp-brake.light-on {
+    fill: #ff2a3c;
+    stroke: #ff7b86;
+    filter: url(#glowRed);
+}
+
+.svg-lamp-turn {
+    fill: #3a2a12;
+    stroke: #5e441c;
+    stroke-width: 1;
+    transition: fill 0.12s ease;
+}
+.svg-lamp-turn.light-on {
+    fill: #ffaa00;
+    stroke: #ffd166;
+    filter: url(#glowAmber);
+}
+.svg-lamp-turn.light-blinking {
+    fill: #ffaa00;
+    stroke: #ffd166;
+    filter: url(#glowAmber);
+    animation: turn-signal-blink 0.85s ease-in-out infinite;
+}
+
+@keyframes turn-signal-blink {
+    0%, 49% {
+        opacity: 1;
+    }
+    50%, 100% {
+        opacity: 0.15;
+    }
+}
+
+.lighting-summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+.lighting-summary-item {
+    flex: 1 1 88px;
+    background-color: var(--deos-elevated);
+    border: 1px solid var(--deos-border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    text-align: center;
+}
+.lighting-summary-label {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--deos-text-dim);
+    margin-bottom: 3px;
+}
+
+/* Reduced Motion Overrides for Phase 3 */
+:root[data-reduced-motion="true"] .svg-lamp-turn.light-blinking {
+    animation: none !important;
+    opacity: 1 !important;
+}
+:root[data-reduced-motion="true"] .deos-switch-track,
+:root[data-reduced-motion="true"] .deos-switch-thumb,
+:root[data-reduced-motion="true"] .svg-beam,
+:root[data-reduced-motion="true"] .svg-brake-glow {
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .svg-lamp-turn.light-blinking {
+        animation: none !important;
+        opacity: 1 !important;
+    }
+    .deos-switch-track,
+    .deos-switch-thumb,
+    .svg-beam,
+    .svg-brake-glow {
+        transition: none !important;
+    }
+}
