@@ -1484,3 +1484,144 @@ body.alarm-active .alarm-frame-overlay {
         transition: none !important;
     }
 }
+
+/* ============================================================================
+ * Phase 6: BMS ΔV Imbalance Metric, Sparklines & Cell Voltage Heatmap Grid
+ * ============================================================================ */
+
+.bms-delta-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    margin-top: 8px;
+    margin-bottom: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--deos-border);
+    background-color: var(--deos-surface);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+}
+.bms-delta-pill.delta-ok {
+    border-color: rgba(63, 185, 80, 0.55);
+    background-color: rgba(46, 160, 67, 0.12);
+    color: var(--deos-success-text);
+}
+.bms-delta-pill.delta-warn {
+    border-color: rgba(255, 180, 84, 0.65);
+    background-color: rgba(210, 153, 34, 0.14);
+    color: #ffb454;
+}
+.bms-delta-pill.delta-danger {
+    border-color: rgba(248, 81, 73, 0.75);
+    background-color: rgba(218, 54, 51, 0.18);
+    color: var(--deos-danger-text);
+}
+.bms-delta-value {
+    font-family: var(--deos-font-mono);
+    font-weight: 700;
+    font-size: 0.92rem;
+}
+
+.bms-view-toggle {
+    display: inline-flex;
+    border: 1px solid var(--deos-border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+    background-color: var(--deos-surface);
+}
+.bms-view-toggle button {
+    border: none;
+    background: transparent;
+    color: var(--deos-text-dim);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    cursor: pointer;
+}
+.bms-view-toggle button:hover {
+    color: #fff;
+}
+.bms-view-toggle button.active {
+    background-color: var(--deos-accent-soft);
+    color: var(--deos-accent);
+}
+
+.cell-heatmap-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 6px;
+}
+.cell-tile {
+    position: relative;
+    border-radius: 6px;
+    border: 1px solid var(--deos-border);
+    background-color: var(--deos-elevated);
+    padding: 7px 6px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-family: var(--deos-font-mono);
+    transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.cell-tile:hover {
+    transform: translateY(-1px);
+    border-color: rgba(255, 255, 255, 0.35);
+}
+.cell-tile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.66rem;
+    color: var(--deos-text-dim);
+    margin-bottom: 2px;
+}
+.cell-tile-volt {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #fff;
+}
+.cell-tile.cell-v-low {
+    border-color: rgba(248, 81, 73, 0.75);
+    background-color: rgba(218, 54, 51, 0.18);
+}
+.cell-tile.cell-v-warn {
+    border-color: rgba(255, 180, 84, 0.65);
+    background-color: rgba(210, 153, 34, 0.15);
+}
+.cell-tile.cell-v-ok {
+    border-color: rgba(63, 185, 80, 0.55);
+    background-color: rgba(46, 160, 67, 0.14);
+}
+.cell-tile.cell-v-high {
+    border-color: rgba(var(--deos-accent-rgb), 0.65);
+    background-color: var(--deos-accent-soft);
+}
+.cell-tile.cell-v-over {
+    border-color: #ff2a3c;
+    background-color: rgba(255, 42, 60, 0.24);
+}
+.cell-tile.cell-balancing {
+    box-shadow: inset 0 0 0 1px rgba(255, 180, 84, 0.85);
+}
+.cell-bal-icon {
+    color: #ffb454;
+    font-size: 0.68rem;
+}
+.cell-grid-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 18px 8px;
+    color: var(--deos-text-dim);
+    font-size: 0.82rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+:root[data-reduced-motion="true"] .cell-tile {
+    transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .cell-tile {
+        transition: none !important;
+    }
+}

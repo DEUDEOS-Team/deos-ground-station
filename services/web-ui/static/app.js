@@ -691,12 +691,114 @@ function initImuWorkspace() {
     refreshImuStreamMeta();
 }
 
+// === Phase 6: BMS ΔV Imbalance, Sparklines & Cell Heatmap Grid ===
+const BMS_SPARKLINE_WINDOW_MS = 30000;
+const bmsHistory = {
+    bmsMain: { volt: [], curr: [] },
+    bmsAux: { volt: [], curr: [] },
+};
+const bmsCellState = {};
+let bmsCellViewMode = "grid";
+
+function updateBmsDeltaV(prefix, minCellV, maxCellV) {
+    const box = document.getElementById(`${prefix}DeltaBox`);
+    const valEl = document.getElementById(`${prefix}DeltaV`);
+    if (!box || !valEl) return;
+    if (!Number.isFinite(Number(minCellV)) || !Number.isFinite(Number(maxCellV))) return;
+    const deltaMv = Math.max(0, Math.round((Number(maxCellV) - Number(minCellV)) * 1000));
+    setMetricText(valEl.id, `${deltaMv} mV`);
+    box.classList.remove("delta-ok", "delta-warn", "delta-danger");
+    if (deltaMv < 30) {
+        box.classList.add("delta-ok");
+    } else if (deltaMv <= 80) {
+        box.classList.add("delta-warn");
+    } else {
+        box.classList.add("delta-danger");
+    }
+}
+
+function updateBmsSparkline(prefix, volt, curr) {
+    const hist = bmsHistory[prefix];
+    if (!hist) return;
+    if (volt !== undefined) pushSparklineSample(hist.volt, volt, BMS_SPARKLINE_WINDOW_MS);
+    if (curr !== undefined) pushSparklineSample(hist.curr, curr, BMS_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg(`${prefix}Sparkline`, [
+        { data: hist.volt, color: "var(--deos-accent)" },
+        { data: hist.curr, color: "#ff9f1c" },
+    ], BMS_SPARKLINE_WINDOW_MS);
+}
+
+function getCellVoltageClass(v) {
+    if (!Number.isFinite(v)) return "";
+    if (v < 3.2) return "cell-v-low";
+    if (v < 3.45) return "cell-v-warn";
+    if (v <= 4.1) return "cell-v-ok";
+    if (v <= 4.2) return "cell-v-high";
+    return "cell-v-over";
+}
+
+function setBmsCellViewMode(mode) {
+    bmsCellViewMode = mode === "table" ? "table" : "grid";
+    const gridView = document.getElementById("bmsCellGridView");
+    const tableView = document.getElementById("bmsCellTableView");
+    const btnGrid = document.getElementById("btnCellViewGrid");
+    const btnTable = document.getElementById("btnCellViewTable");
+    if (gridView) gridView.classList.toggle("d-none", bmsCellViewMode !== "grid");
+    if (tableView) tableView.classList.toggle("d-none", bmsCellViewMode !== "table");
+    if (btnGrid) btnGrid.classList.toggle("active", bmsCellViewMode === "grid");
+    if (btnTable) btnTable.classList.toggle("active", bmsCellViewMode === "table");
+}
+
+function renderBmsCellGrid() {
+    const grid = document.getElementById("cellVoltagesGrid");
+    if (!grid) return;
+    const entries = Object.values(bmsCellState).sort((a, b) => a.index - b.index);
+    if (entries.length === 0) {
+        grid.innerHTML = '<div class="cell-grid-empty">No cell data streamed yet. Click "Stream All Lists" to request.</div>';
+        return;
+    }
+
+    const validVolts = entries.map(e => e.voltage_v).filter(v => Number.isFinite(v));
+    const minV = validVolts.length > 0 ? Math.min(...validVolts) : null;
+
+    grid.innerHTML = entries.map(cell => {
+        const hasV = Number.isFinite(cell.voltage_v);
+        const tierClass = hasV ? getCellVoltageClass(cell.voltage_v) : "";
+        const balClass = cell.balancing ? "cell-balancing" : "";
+        const idxLabel = `#${String(cell.index).padStart(2, "0")}`;
+        const vLabel = hasV ? `${cell.voltage_v.toFixed(3)} V` : "--";
+        const deltaHint = hasV && minV !== null ? ` | +${Math.round((cell.voltage_v - minV) * 1000)} mV vs min` : "";
+        const tooltip = `Cell ${idxLabel}: ${vLabel}${deltaHint} | Balancing: ${cell.balancing ? "ACTIVE" : "INACTIVE"}`;
+        const balIcon = cell.balancing ? '<i class="fa-solid fa-bolt cell-bal-icon" title="Balancing Active"></i>' : "";
+
+        return `
+            <div class="cell-tile ${tierClass} ${balClass}" title="${escapeHtml(tooltip)}">
+                <div class="cell-tile-head"><span>${idxLabel}</span>${balIcon}</div>
+                <div class="cell-tile-volt">${vLabel}</div>
+            </div>
+        `;
+    }).join("");
+}
+
+function initBmsWorkspace() {
+    renderSparklineSvg("bmsMainSparkline", [
+        { data: bmsHistory.bmsMain.volt, color: "var(--deos-accent)" },
+        { data: bmsHistory.bmsMain.curr, color: "#ff9f1c" },
+    ], BMS_SPARKLINE_WINDOW_MS);
+    renderSparklineSvg("bmsAuxSparkline", [
+        { data: bmsHistory.bmsAux.volt, color: "var(--deos-accent)" },
+        { data: bmsHistory.bmsAux.curr, color: "#ff9f1c" },
+    ], BMS_SPARKLINE_WINDOW_MS);
+    setBmsCellViewMode("grid");
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
     initShellUI();
     initMicroInteractions();
     initPowertrainControls();
     initImuWorkspace();
+    initBmsWorkspace();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -954,11 +1056,16 @@ function handleIncomingEvent(topic, data) {
             setMetricText(`${prefix}MinCell`, data.min_cell_voltage_v !== undefined ? data.min_cell_voltage_v.toFixed(3) : "--");
             setMetricText(`${prefix}MaxCell`, data.max_cell_voltage_v !== undefined ? data.max_cell_voltage_v.toFixed(3) : "--");
             setMetricText(`${prefix}Temp`, data.bms_temp_c !== undefined ? data.bms_temp_c.toFixed(1) : "--");
+            updateBmsDeltaV(prefix, data.min_cell_voltage_v, data.max_cell_voltage_v);
+            updateBmsSparkline(prefix, data.pack_voltage_v, data.pack_current_a);
         } else if (data.type === "cell_voltage_item") {
             updateCellVoltageRow(data.cell_index, data.voltage_v);
             document.getElementById("cellStreamStatus").className = "badge bg-warning";
             document.getElementById("cellStreamStatus").innerText = `Streaming Cell #${data.cell_index}...`;
         } else if (data.type === "cell_voltages_complete") {
+            if (Array.isArray(data.cells)) {
+                data.cells.forEach(c => updateCellVoltageRow(c.index, c.voltage_v));
+            }
             document.getElementById("cellStreamStatus").className = "badge bg-success";
             document.getElementById("cellStreamStatus").innerText = `Complete (${data.total_cells} cells streamed)`;
         } else if (data.type === "temperature_item") {
@@ -970,6 +1077,10 @@ function handleIncomingEvent(topic, data) {
             document.getElementById("tempStreamStatus").innerText = `Complete (${data.total_sensors} sensors)`;
         } else if (data.type === "balancing_item") {
             updateBalancingState(data.cell_index, data.balancing);
+        } else if (data.type === "balancing_complete") {
+            if (Array.isArray(data.cells)) {
+                data.cells.forEach(c => updateBalancingState(c.index, Boolean(c.balancing)));
+            }
         }
     }
 
@@ -1301,28 +1412,39 @@ function checkStaleNodes() {
 }
 
 function updateCellVoltageRow(idx, volt) {
+    const existing = bmsCellState[idx] || { index: idx, voltage_v: null, balancing: false };
+    existing.voltage_v = Number(volt);
+    bmsCellState[idx] = existing;
+
     const tbody = document.getElementById("cellVoltagesTableBody");
-    let row = document.getElementById(`cell-row-${idx}`);
-    if (!row) {
-        if (tbody.children.length === 1 && tbody.children[0].innerText.includes("No cell data")) {
-            tbody.innerHTML = "";
+    if (tbody) {
+        let row = document.getElementById(`cell-row-${idx}`);
+        if (!row) {
+            if (tbody.children.length === 1 && tbody.children[0].innerText.includes("No cell data")) {
+                tbody.innerHTML = "";
+            }
+            row = document.createElement("tr");
+            row.id = `cell-row-${idx}`;
+            tbody.appendChild(row);
         }
-        row = document.createElement("tr");
-        row.id = `cell-row-${idx}`;
-        tbody.appendChild(row);
+
+        const pct = Math.max(0, Math.min(100, ((existing.voltage_v - 2.8) / (4.2 - 2.8)) * 100));
+        const balHtml = existing.balancing
+            ? '<span class="badge bg-warning text-dark"><i class="fa-solid fa-bolt me-1"></i>ACTIVE</span>'
+            : '<span class="badge bg-secondary">INACTIVE</span>';
+        row.innerHTML = `
+            <td class="text-white"><strong>#${idx}</strong></td>
+            <td><code class="text-info">${existing.voltage_v.toFixed(3)} V</code></td>
+            <td style="width: 40%;">
+                <div class="progress" style="height: 10px; background-color: #30363d;">
+                    <div class="progress-bar bg-info" style="width: ${pct}%;"></div>
+                </div>
+            </td>
+            <td id="cell-bal-${idx}">${balHtml}</td>
+        `;
     }
 
-    const pct = Math.max(0, Math.min(100, ((volt - 2.8) / (4.2 - 2.8)) * 100));
-    row.innerHTML = `
-        <td class="text-white"><strong>#${idx}</strong></td>
-        <td><code class="text-info">${volt.toFixed(3)} V</code></td>
-        <td style="width: 40%;">
-            <div class="progress" style="height: 10px; background-color: #30363d;">
-                <div class="progress-bar bg-info" style="width: ${pct}%;"></div>
-            </div>
-        </td>
-        <td id="cell-bal-${idx}"><span class="badge bg-secondary">--</span></td>
-    `;
+    renderBmsCellGrid();
 }
 
 function updateTempRow(idx, temp) {
@@ -1345,12 +1467,17 @@ function updateTempRow(idx, temp) {
 }
 
 function updateBalancingState(idx, isBalancing) {
+    const existing = bmsCellState[idx] || { index: idx, voltage_v: null, balancing: false };
+    existing.balancing = Boolean(isBalancing);
+    bmsCellState[idx] = existing;
+
     const badge = document.getElementById(`cell-bal-${idx}`);
     if (badge) {
-        badge.innerHTML = isBalancing
+        badge.innerHTML = existing.balancing
             ? '<span class="badge bg-warning text-dark"><i class="fa-solid fa-bolt me-1"></i>ACTIVE</span>'
             : '<span class="badge bg-secondary">INACTIVE</span>';
     }
+    renderBmsCellGrid();
 }
 
 function addFaultRow(f) {
