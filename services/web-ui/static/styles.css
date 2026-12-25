@@ -1,0 +1,671 @@
+/* DEOS Ground Control Station — AMOLED HUD Design System (Phase 1) */
+
+:root,
+:root[data-accent="cyan"] {
+    --deos-bg: #000000;
+    --deos-surface: #05070a;
+    --deos-card: #090b0f;
+    --deos-elevated: #0f131a;
+    --deos-border: rgba(255, 255, 255, 0.08);
+    --deos-border-strong: rgba(255, 255, 255, 0.16);
+
+    --deos-accent: #00e5ff;
+    --deos-accent-rgb: 0, 229, 255;
+    --deos-accent-glow: rgba(0, 229, 255, 0.25);
+    --deos-accent-soft: rgba(0, 229, 255, 0.12);
+
+    --deos-success: #2ea043;
+    --deos-success-text: #3fb950;
+    --deos-warning: #d29922;
+    --deos-warning-text: #ffb454;
+    --deos-danger: #da3633;
+    --deos-danger-text: #f85149;
+
+    --deos-text: #e6edf3;
+    --deos-text-dim: #8b949e;
+
+    --deos-topbar-height: 58px;
+    --deos-sidebar-width: 230px;
+    --deos-sidebar-collapsed-width: 64px;
+    --deos-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+:root[data-accent="amber"] {
+    --deos-accent: #ff9f1c;
+    --deos-accent-rgb: 255, 159, 28;
+    --deos-accent-glow: rgba(255, 159, 28, 0.28);
+    --deos-accent-soft: rgba(255, 159, 28, 0.14);
+}
+
+:root[data-accent="green"] {
+    --deos-accent: #00ff9d;
+    --deos-accent-rgb: 0, 255, 157;
+    --deos-accent-glow: rgba(0, 255, 157, 0.25);
+    --deos-accent-soft: rgba(0, 255, 157, 0.12);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--deos-bg);
+    color: var(--deos-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow-x: hidden;
+}
+
+/* Subtle AMOLED Scrollbars */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    background: var(--deos-bg);
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(var(--deos-accent-rgb), 0.45);
+}
+
+/* Typography Utilities */
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+    font-family: var(--deos-font-mono);
+}
+
+.text-accent {
+    color: var(--deos-accent) !important;
+}
+
+/* ============================================================================
+ * Top HUD Bar
+ * ============================================================================ */
+.top-hud-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+    min-height: var(--deos-topbar-height);
+    background-color: var(--deos-surface);
+    border-bottom: 1px solid var(--deos-border);
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.hud-group-left,
+.hud-group-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.navbar-brand {
+    font-weight: 700;
+    font-size: 0.98rem;
+    letter-spacing: 0.8px;
+    color: #fff;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+.navbar-brand:hover {
+    color: #fff;
+}
+.navbar-brand .brand-accent {
+    color: var(--deos-accent);
+}
+.navbar-brand .brand-icon {
+    color: var(--deos-accent);
+    margin-right: 8px;
+}
+
+.hud-meta-badge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    padding: 4px 8px;
+    border-radius: 5px;
+    background-color: var(--deos-elevated);
+    border: 1px solid var(--deos-border);
+    color: var(--deos-text-dim);
+    white-space: nowrap;
+}
+
+.hud-vehicle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+.hud-pill-label {
+    color: var(--deos-text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    font-size: 0.65rem;
+}
+.hud-pill-value {
+    font-variant-numeric: tabular-nums;
+    font-family: var(--deos-font-mono);
+    font-weight: 600;
+}
+.hud-pill-sep {
+    color: var(--deos-border-strong);
+}
+
+/* Accent Color Switcher */
+.accent-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+}
+.accent-picker-label {
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--deos-text-dim);
+    margin-right: 2px;
+}
+.accent-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    background: transparent;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.accent-dot[data-accent-btn="cyan"] {
+    background-color: #00e5ff;
+}
+.accent-dot[data-accent-btn="amber"] {
+    background-color: #ff9f1c;
+}
+.accent-dot[data-accent-btn="green"] {
+    background-color: #00ff9d;
+}
+.accent-dot:hover {
+    transform: scale(1.15);
+}
+.accent-dot.active {
+    border-color: #fff;
+    box-shadow: 0 0 8px var(--deos-accent-glow);
+}
+
+/* Status Badges */
+.badge-status-online {
+    background-color: rgba(46, 160, 67, 0.18);
+    color: var(--deos-success-text);
+    border: 1px solid rgba(46, 160, 67, 0.6);
+}
+.badge-status-offline {
+    background-color: rgba(218, 54, 51, 0.18);
+    color: var(--deos-danger-text);
+    border: 1px solid rgba(218, 54, 51, 0.6);
+}
+.btn-hw-badge {
+    cursor: pointer;
+    transition: filter 0.15s ease, border-color 0.15s ease;
+}
+.btn-hw-badge:hover {
+    filter: brightness(1.15);
+}
+
+/* Keep existing JS-assigned me-2/me-3 spacing tidy inside flex gap topbar */
+.top-hud-bar .me-2,
+.top-hud-bar .me-3 {
+    margin-right: 0 !important;
+}
+
+/* ============================================================================
+ * App Shell & Collapsible Sidebar
+ * ============================================================================ */
+.app-shell {
+    display: flex;
+    min-height: calc(100vh - var(--deos-topbar-height));
+    width: 100%;
+}
+
+.app-sidebar {
+    width: var(--deos-sidebar-width);
+    flex-shrink: 0;
+    background-color: var(--deos-surface);
+    border-right: 1px solid var(--deos-border);
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: var(--deos-topbar-height);
+    height: calc(100vh - var(--deos-topbar-height));
+    overflow-y: auto;
+    overflow-x: hidden;
+    transition: width 0.2s ease;
+    z-index: 1020;
+}
+
+.app-sidebar.collapsed {
+    width: var(--deos-sidebar-collapsed-width);
+}
+
+.sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--deos-border);
+    min-height: 44px;
+}
+
+.sidebar-section-title {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--deos-text-dim);
+    white-space: nowrap;
+}
+
+.sidebar-toggle-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background-color: transparent;
+    border: 1px solid var(--deos-border);
+    color: var(--deos-text-dim);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.sidebar-toggle-btn:hover {
+    color: var(--deos-accent);
+    border-color: var(--deos-accent);
+    background-color: var(--deos-accent-soft);
+}
+
+.sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 0;
+    gap: 2px;
+    flex: 1;
+}
+
+.sidebar-nav-btn {
+    width: 100%;
+    border: none;
+    border-left: 3px solid transparent;
+    background: transparent;
+    color: var(--deos-text-dim);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sidebar-nav-btn i {
+    width: 18px;
+    text-align: center;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+}
+.sidebar-nav-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.sidebar-nav-btn.active {
+    color: var(--deos-accent);
+    background-color: var(--deos-accent-soft);
+    border-left-color: var(--deos-accent);
+    font-weight: 600;
+}
+
+.sidebar-label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidebar-kbd {
+    font-family: var(--deos-font-mono);
+    font-size: 0.66rem;
+    color: var(--deos-text-dim);
+    background-color: var(--deos-elevated);
+    border: 1px solid var(--deos-border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    line-height: 1.3;
+    flex-shrink: 0;
+}
+.sidebar-nav-btn.active .sidebar-kbd {
+    color: var(--deos-accent);
+    border-color: rgba(var(--deos-accent-rgb), 0.4);
+}
+
+.app-sidebar.collapsed .sidebar-header {
+    justify-content: center;
+    padding: 10px 0;
+}
+.app-sidebar.collapsed .sidebar-section-title,
+.app-sidebar.collapsed .sidebar-label,
+.app-sidebar.collapsed .sidebar-kbd {
+    display: none;
+}
+.app-sidebar.collapsed .sidebar-nav-btn {
+    justify-content: center;
+    padding: 12px 0;
+}
+
+.sidebar-footer {
+    padding: 10px 14px;
+    border-top: 1px solid var(--deos-border);
+    font-size: 0.68rem;
+    color: var(--deos-text-dim);
+    white-space: nowrap;
+}
+.app-sidebar.collapsed .sidebar-footer {
+    display: none;
+}
+
+/* Main Content Area */
+.app-main {
+    flex: 1;
+    min-width: 0;
+    padding: 20px 24px 40px;
+    overflow-x: hidden;
+    background-color: var(--deos-bg);
+}
+
+.view-pane {
+    display: none;
+}
+.view-pane.active {
+    display: block;
+}
+
+/* ============================================================================
+ * AMOLED Cards, Metrics, Controls & Tables
+ * ============================================================================ */
+.card {
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border);
+    border-radius: 8px;
+    margin-bottom: 20px;
+    color: var(--deos-text);
+}
+.card-header {
+    background-color: var(--deos-elevated);
+    border-bottom: 1px solid var(--deos-border);
+    font-weight: 600;
+    color: #fff;
+    padding: 10px 16px;
+}
+
+.metric-box {
+    background-color: var(--deos-elevated);
+    border: 1px solid var(--deos-border);
+    border-radius: 6px;
+    padding: 12px;
+    text-align: center;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.metric-title {
+    font-size: 0.76rem;
+    color: var(--deos-text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 2px;
+}
+.metric-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    font-family: var(--deos-font-mono);
+    line-height: 1.2;
+}
+.metric-unit {
+    font-size: 0.82rem;
+    color: var(--deos-accent);
+    margin-left: 3px;
+    font-family: var(--deos-font-mono);
+}
+
+.btn-deos {
+    background-color: var(--deos-accent);
+    color: #000000;
+    border: 1px solid var(--deos-accent);
+    font-weight: 600;
+}
+.btn-deos:hover,
+.btn-deos:focus {
+    background-color: var(--deos-accent);
+    color: #000000;
+    filter: brightness(1.1);
+    border-color: var(--deos-accent);
+    box-shadow: 0 0 12px var(--deos-accent-glow);
+}
+
+.btn-estop {
+    background-color: var(--deos-danger);
+    color: #fff;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    border: 1px solid #f85149;
+    box-shadow: 0 0 12px rgba(218, 54, 51, 0.45);
+    white-space: nowrap;
+}
+.btn-estop:hover {
+    background-color: #f85149;
+    color: #fff;
+    box-shadow: 0 0 18px rgba(248, 81, 73, 0.75);
+}
+
+/* Packet Trace Console */
+.log-box {
+    background-color: #000000;
+    border: 1px solid var(--deos-border);
+    border-radius: 6px;
+    font-family: var(--deos-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
+    height: calc(100vh - 200px);
+    min-height: 340px;
+    overflow-y: auto;
+    padding: 10px 12px;
+}
+.log-entry {
+    margin-bottom: 4px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+.log-time {
+    color: var(--deos-text-dim);
+}
+.log-topic {
+    color: var(--deos-accent);
+    font-weight: 600;
+}
+.log-data {
+    color: #e6edf3;
+}
+
+/* Tables */
+.table-dark-custom {
+    --bs-table-bg: transparent;
+    --bs-table-color: #e6edf3;
+    --bs-table-striped-color: #e6edf3;
+    --bs-table-striped-bg: rgba(255, 255, 255, 0.02);
+    --bs-table-hover-color: #ffffff;
+    --bs-table-hover-bg: rgba(255, 255, 255, 0.04);
+    --bs-table-border-color: var(--deos-border);
+    color: #e6edf3 !important;
+    font-variant-numeric: tabular-nums;
+}
+.table-dark-custom th {
+    color: var(--deos-text-dim) !important;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    border-bottom-color: var(--deos-border-strong);
+}
+.table-dark-custom td {
+    color: #e6edf3 !important;
+    vertical-align: middle;
+}
+.table-dark-custom td strong {
+    color: #ffffff !important;
+}
+.table-dark-custom td small,
+.table-dark-custom td .text-secondary {
+    color: var(--deos-text-dim) !important;
+}
+.table-dark-custom code {
+    color: var(--deos-accent) !important;
+    background-color: var(--deos-accent-soft);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--deos-font-mono);
+}
+
+/* Status Pills */
+.status-pill {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+}
+.status-pill.online {
+    background-color: var(--deos-success-text);
+    box-shadow: 0 0 6px var(--deos-success);
+}
+.status-pill.offline {
+    background-color: var(--deos-danger-text);
+}
+.status-pill.warning {
+    background-color: var(--deos-warning-text);
+}
+
+/* Forms & AMOLED Dark Overrides */
+.form-control,
+.form-select {
+    background-color: var(--deos-surface);
+    border: 1px solid var(--deos-border-strong);
+    color: #fff;
+}
+.form-control:focus,
+.form-select:focus {
+    background-color: var(--deos-surface);
+    border-color: var(--deos-accent);
+    color: #fff;
+    box-shadow: 0 0 0 0.2rem var(--deos-accent-glow);
+}
+
+.list-group-item.bg-dark,
+.bg-dark {
+    background-color: var(--deos-elevated) !important;
+}
+.border-secondary {
+    border-color: var(--deos-border) !important;
+}
+.text-info {
+    color: var(--deos-accent) !important;
+}
+
+.btn-outline-info {
+    --bs-btn-color: var(--deos-accent);
+    --bs-btn-border-color: var(--deos-accent);
+    --bs-btn-hover-bg: var(--deos-accent);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-border-color: var(--deos-accent);
+    --bs-btn-active-bg: var(--deos-accent);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-border-color: var(--deos-accent);
+}
+
+/* Modals & Toasts */
+.modal-content.deos-modal {
+    background-color: var(--deos-card);
+    border: 1px solid var(--deos-border-strong);
+    color: var(--deos-text);
+}
+.modal-content.deos-modal .modal-header,
+.modal-content.deos-modal .modal-footer {
+    border-color: var(--deos-border);
+}
+
+/* IMU Placeholder Panel (Phase 5 expands this view) */
+.imu-placeholder-card {
+    border: 1px dashed var(--deos-border-strong);
+    background-color: var(--deos-card);
+}
+
+/* Responsive Adjustments */
+@media (max-width: 991.98px) {
+    .top-hud-bar {
+        padding: 8px 12px;
+    }
+    .accent-picker-label {
+        display: none;
+    }
+    .app-main {
+        padding: 14px 14px 32px;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .navbar-brand {
+        font-size: 0.85rem;
+    }
+    .hud-meta-badge {
+        display: none;
+    }
+    .app-sidebar {
+        width: var(--deos-sidebar-collapsed-width);
+    }
+    .app-sidebar .sidebar-header {
+        justify-content: center;
+        padding: 10px 0;
+    }
+    .app-sidebar .sidebar-section-title,
+    .app-sidebar .sidebar-label,
+    .app-sidebar .sidebar-kbd,
+    .app-sidebar .sidebar-footer {
+        display: none;
+    }
+    .app-sidebar .sidebar-nav-btn {
+        justify-content: center;
+        padding: 12px 0;
+    }
+}

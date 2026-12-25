@@ -18,8 +18,117 @@ const KNOWN_NODES = [
 const NODE_OFFLINE_TIMEOUT_MS = 30000;
 const nodeLastSeenMs = {};
 
+// === Phase 1: AMOLED Shell, Accent, Sidebar & Shortcuts ===
+const VIEW_ORDER = ["overview", "powertrain", "imu", "bms", "diag", "lighting", "subs", "config", "logs"];
+const VALID_ACCENTS = ["cyan", "amber", "green"];
+
+function initShellUI() {
+    let savedAccent = "cyan";
+    let savedCollapsed = false;
+    let savedView = "overview";
+    try {
+        savedAccent = localStorage.getItem("deos_accent_preset") || "cyan";
+        savedCollapsed = localStorage.getItem("deos_sidebar_collapsed") === "true";
+        savedView = localStorage.getItem("deos_active_view") || "overview";
+    } catch (e) {}
+
+    setAccentPreset(VALID_ACCENTS.includes(savedAccent) ? savedAccent : "cyan", false);
+    applySidebarState(savedCollapsed);
+    switchView(VIEW_ORDER.includes(savedView) ? savedView : "overview", false);
+
+    document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const target = e.target;
+        if (
+            target &&
+            (target.tagName === "INPUT" ||
+                target.tagName === "TEXTAREA" ||
+                target.tagName === "SELECT" ||
+                target.isContentEditable)
+        ) {
+            return;
+        }
+        if (document.querySelector(".modal.show")) return;
+
+        const idx = parseInt(e.key, 10);
+        if (idx >= 1 && idx <= VIEW_ORDER.length && String(idx) === e.key) {
+            switchView(VIEW_ORDER[idx - 1]);
+        }
+    });
+}
+
+function setAccentPreset(preset, persist = true) {
+    if (!VALID_ACCENTS.includes(preset)) return;
+    document.documentElement.dataset.accent = preset;
+    document.querySelectorAll("[data-accent-btn]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-accent-btn") === preset);
+    });
+    if (persist) {
+        try {
+            localStorage.setItem("deos_accent_preset", preset);
+        } catch (e) {}
+    }
+}
+
+function applySidebarState(collapsed) {
+    const sidebar = document.getElementById("appSidebar");
+    const toggleBtn = document.getElementById("sidebarToggleBtn");
+    if (sidebar) {
+        sidebar.classList.toggle("collapsed", Boolean(collapsed));
+    }
+    if (toggleBtn) {
+        toggleBtn.setAttribute("aria-expanded", String(!collapsed));
+        toggleBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+        toggleBtn.innerHTML = collapsed
+            ? '<i class="fa-solid fa-angles-right"></i>'
+            : '<i class="fa-solid fa-angles-left"></i>';
+    }
+}
+
+function toggleSidebar() {
+    const sidebar = document.getElementById("appSidebar");
+    if (!sidebar) return;
+    const nextCollapsed = !sidebar.classList.contains("collapsed");
+    applySidebarState(nextCollapsed);
+    try {
+        localStorage.setItem("deos_sidebar_collapsed", String(nextCollapsed));
+    } catch (e) {}
+}
+
+function switchView(viewId, persist = true) {
+    if (!VIEW_ORDER.includes(viewId)) return;
+    document.querySelectorAll(".view-pane").forEach(pane => {
+        pane.classList.toggle("active", pane.id === viewId);
+    });
+    document.querySelectorAll(".sidebar-nav-btn[data-view]").forEach(btn => {
+        const isActive = btn.getAttribute("data-view") === viewId;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
+    });
+    if (persist) {
+        try {
+            localStorage.setItem("deos_active_view", viewId);
+        } catch (e) {}
+    }
+}
+
+function updateTopHudVehicleState(stateName) {
+    const badge = document.getElementById("vehicleStateBadge");
+    if (!badge) return;
+    const label = String(stateName || "UNKNOWN");
+    badge.innerText = label;
+    badge.className = `badge ${getStateBadgeClass(label)} hud-pill-value`;
+}
+
+function updateTopHudVehicleMode(modeName) {
+    const badge = document.getElementById("vehicleModeBadge");
+    if (!badge) return;
+    badge.innerText = String(modeName || "--");
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
+    initShellUI();
     initNodesTable();
     initWebSocket();
     loadRegistry();
@@ -202,6 +311,12 @@ function handleIncomingEvent(topic, data) {
             `;
         } else if (data.type === "subscribe_response") {
             handleSubscribeResponse(data);
+        } else if (data.type === "mode_response") {
+            const modeBadge = document.getElementById("vehicleModeBadge");
+            const currentMode = modeBadge ? modeBadge.innerText.trim() : "--";
+            if (data.source === 0x03 || currentMode === "--") {
+                updateTopHudVehicleMode(data.mode_name || data.mode);
+            }
         }
     }
 
@@ -555,6 +670,9 @@ function markNodeSeen(nodeId, stateName = null, seenTimestampMs = Date.now()) {
     if (text) text.innerText = isFresh ? "ONLINE" : "OFFLINE";
     if (state && stateName !== null && stateName !== undefined) {
         state.innerHTML = `<span class="badge ${getStateBadgeClass(stateName)}">${stateName}</span>`;
+    }
+    if (nodeId === 0x03 && stateName !== null && stateName !== undefined) {
+        updateTopHudVehicleState(stateName);
     }
     if (seen) seen.innerText = new Date(seenTimestampMs).toLocaleTimeString();
 }
