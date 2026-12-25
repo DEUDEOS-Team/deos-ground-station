@@ -2,7 +2,8 @@
 let ws = null;
 let pingStartTime = 0;
 let registryData = null;
-let activeSubscriptions = [];
+const trackedSubscriptions = new Map();
+const pendingUnsubscribes = new Map();
 
 const KNOWN_NODES = [
     { id: 0x03, name: "Main STM32", type: "Physical (VCU/Router)", state: "UNKNOWN", lastSeen: null },
@@ -792,6 +793,124 @@ function initBmsWorkspace() {
     setBmsCellViewMode("grid");
 }
 
+// === Phase 7: Centralized Subscription Engine ===
+function formatHexByte(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "--";
+    return `0x${(n & 0xFF).toString(16).padStart(2, "0").toUpperCase()}`;
+}
+
+function resolveNodeLabel(nodeId, fallbackName = null) {
+    if (fallbackName) return fallbackName;
+    const known = KNOWN_NODES.find(n => n.id === nodeId);
+    if (known) return known.name;
+    const regNode = registryData?.nodes?.find(n => n.id === nodeId);
+    if (regNode) return regNode.name;
+    if (nodeId === 0x02) return "GCS";
+    if (nodeId === 0xF0) return "DIAG_TOOL";
+    return formatHexByte(nodeId);
+}
+
+function resolveServiceName(serviceId) {
+    const regSrv = registryData?.services?.find(s => s.id === serviceId);
+    return regSrv ? regSrv.name : formatHexByte(serviceId);
+}
+
+function resolveCommandName(serviceId, commandId) {
+    const srvName = resolveServiceName(serviceId);
+    const cmds = registryData?.commands?.[srvName];
+    const match = Array.isArray(cmds) ? cmds.find(c => c.id === commandId) : null;
+    return match ? match.name : formatHexByte(commandId);
+}
+
+function upsertSubscriptionFromResponse(data) {
+    if (!data || data.result_code !== 0) return;
+    if (typeof data.source !== "number") return;
+    if (data.target_service === undefined || data.target_command === undefined) return;
+
+    const owner = typeof data.destination === "number" ? data.destination : 0x02;
+    const producer = data.source;
+    const service = Number(data.target_service);
+    const command = Number(data.target_command);
+    const key = `${owner}:${producer}:${service}:${command}`;
+
+    trackedSubscriptions.set(key, {
+        key,
+        owner,
+        ownerName: owner === 0x02 ? "GCS" : resolveNodeLabel(owner, data.destination_name),
+        producer,
+        producerName: resolveNodeLabel(producer, data.source_name),
+        service,
+        command,
+        interval: data.actual_interval_ms,
+        lastRenewedMs: Date.now(),
+        isLocalGcs: owner === 0x02,
+    });
+    renderSubscriptions();
+}
+
+function recordPendingUnsubscribe(owner, producer, service, command, sequence = null) {
+    if (typeof owner !== "number" || typeof producer !== "number") return;
+    if (service === undefined || command === undefined) return;
+    const target = { service: Number(service), command: Number(command), ts: Date.now() };
+    if (typeof sequence === "number") {
+        pendingUnsubscribes.set(`${owner}:${producer}:seq:${sequence}`, target);
+    }
+    pendingUnsubscribes.set(`${owner}:${producer}:latest`, target);
+}
+
+function handleUnsubscribeResponseEvent(data) {
+    if (!data || data.result_code !== 0 || typeof data.source !== "number") return;
+    const owner = typeof data.destination === "number" ? data.destination : 0x02;
+    const producer = data.source;
+
+    let match = null;
+    if (typeof data.sequence === "number") {
+        const seqKey = `${owner}:${producer}:seq:${data.sequence}`;
+        if (pendingUnsubscribes.has(seqKey)) {
+            match = pendingUnsubscribes.get(seqKey);
+            pendingUnsubscribes.delete(seqKey);
+        }
+    }
+    const latestKey = `${owner}:${producer}:latest`;
+    if (!match && pendingUnsubscribes.has(latestKey)) {
+        match = pendingUnsubscribes.get(latestKey);
+        pendingUnsubscribes.delete(latestKey);
+    }
+
+    if (match) {
+        trackedSubscriptions.delete(`${owner}:${producer}:${match.service}:${match.command}`);
+    } else {
+        const matchingKeys = [];
+        trackedSubscriptions.forEach((sub, k) => {
+            if (sub.owner === owner && sub.producer === producer) {
+                matchingKeys.push(k);
+            }
+        });
+        if (matchingKeys.length === 1) {
+            trackedSubscriptions.delete(matchingKeys[0]);
+        }
+    }
+    renderSubscriptions();
+}
+
+function observeBusSubscriptionEvent(data) {
+    if (!data || !data.type) return;
+    if (data.type === "subscribe_response") {
+        upsertSubscriptionFromResponse(data);
+    } else if (data.type === "unsubscribe_request") {
+        recordPendingUnsubscribe(
+            data.source,
+            data.destination,
+            data.target_service,
+            data.target_command,
+            data.sequence
+        );
+    } else if (data.type === "unsubscribe_response") {
+        handleUnsubscribeResponseEvent(data);
+    }
+}
+
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
     initShellUI();
@@ -895,6 +1014,7 @@ async function loadRegistry() {
         registryData = await res.json();
         updateSubCommandOptions();
         updateParameterList();
+        renderSubscriptions();
     } catch (e) {
         console.error("Failed loading registry:", e);
     }
@@ -919,6 +1039,7 @@ function handleIncomingEvent(topic, data) {
     if (topic === "bus/trace") {
         pulseTrafficLed("rx");
         recordRxPacket();
+        observeBusSubscriptionEvent(data);
         logPacket(topic, data);
         return;
     }
@@ -984,6 +1105,10 @@ function handleIncomingEvent(topic, data) {
             `;
         } else if (data.type === "subscribe_response") {
             handleSubscribeResponse(data);
+        } else if (data.type === "unsubscribe_response") {
+            handleUnsubscribeResponseEvent(data);
+            const variant = data.result_code === 0 ? "success" : "warning";
+            showToast("UNSUBSCRIBE Response", `Result=${data.result_name || data.result_code}`, variant);
         } else if (data.type === "mode_response") {
             const modeLabel = data.mode_name || data.mode;
             if (typeof data.source === "number") {
@@ -1835,41 +1960,71 @@ function handleSubscribeResponse(data) {
         `Result=${data.result_name || data.result_code} | Assigned Interval=${data.actual_interval_ms} ms`,
         variant
     );
-    if (data.result_code === 0) {
-        activeSubscriptions.push({
-            node: data.source,
-            service: data.target_service,
-            command: data.target_command,
-            interval: data.actual_interval_ms,
-        });
-        renderSubscriptions();
-    }
+    upsertSubscriptionFromResponse(data);
 }
 
 function renderSubscriptions() {
     const tbody = document.getElementById("subscriptionsTableBody");
-    if (activeSubscriptions.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-secondary text-center">No active subscriptions registered.</td></tr>';
+    const countBadge = document.getElementById("subscriptionsCountBadge");
+    if (!tbody) return;
+
+    const subs = Array.from(trackedSubscriptions.values()).sort((a, b) => {
+        if (a.isLocalGcs !== b.isLocalGcs) return a.isLocalGcs ? -1 : 1;
+        if (a.owner !== b.owner) return a.owner - b.owner;
+        if (a.producer !== b.producer) return a.producer - b.producer;
+        if (a.service !== b.service) return a.service - b.service;
+        return a.command - b.command;
+    });
+
+    if (countBadge) {
+        if (subs.length === 0) {
+            countBadge.className = "badge bg-secondary tabular-nums";
+            countBadge.innerText = "0 Active";
+        } else {
+            const gcsCount = subs.filter(s => s.isLocalGcs).length;
+            const obsCount = subs.length - gcsCount;
+            countBadge.className = "badge bg-success tabular-nums";
+            countBadge.innerText = `${subs.length} Active (${gcsCount} GCS · ${obsCount} Observed)`;
+        }
+    }
+
+    if (subs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-secondary text-center py-3">No active or observed subscriptions yet.</td></tr>';
         return;
     }
-    tbody.innerHTML = "";
-    activeSubscriptions.forEach((sub, idx) => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-            <td><code>0x${sub.node.toString(16).toUpperCase()}</code></td>
-            <td>0x${sub.service.toString(16).toUpperCase()}</td>
-            <td>0x${sub.command.toString(16).toUpperCase()}</td>
-            <td>${sub.interval === 65535 ? '<span class="badge bg-warning text-dark">On-Change (0xFFFF)</span>' : `${sub.interval} ms`}</td>
-            <td>Active</td>
-            <td>
-                <button class="btn btn-sm btn-outline-danger" onclick="sendUnsubscribe(${sub.node}, ${sub.service}, ${sub.command}, ${idx})">UNSUBSCRIBE</button>
-            </td>
+
+    tbody.innerHTML = subs.map(sub => {
+        const ownerHex = formatHexByte(sub.owner);
+        const ownerBadge = sub.isLocalGcs
+            ? `<span class="badge bg-success">${escapeHtml(ownerHex)} GCS</span>`
+            : `<span class="badge bg-info text-dark">${escapeHtml(ownerHex)} ${escapeHtml(sub.ownerName)} · Observed</span>`;
+        const prodHex = formatHexByte(sub.producer);
+        const srvName = resolveServiceName(sub.service);
+        const cmdName = resolveCommandName(sub.service, sub.command);
+        const intervalHtml = sub.interval === 65535
+            ? '<span class="badge bg-warning text-dark">On-Change (0xFFFF)</span>'
+            : `<span class="tabular-nums">${escapeHtml(sub.interval)} ms</span>`;
+        const lastRenewed = new Date(sub.lastRenewedMs).toLocaleTimeString();
+        const actionHtml = sub.isLocalGcs
+            ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="sendUnsubscribe(${sub.producer}, ${sub.service}, ${sub.command})">UNSUBSCRIBE</button>`
+            : '<span class="badge bg-dark border border-secondary text-secondary">Observed</span>';
+
+        return `
+            <tr>
+                <td>${ownerBadge}</td>
+                <td><code>${escapeHtml(prodHex)}</code> <span class="small text-light">${escapeHtml(sub.producerName)}</span></td>
+                <td><span class="small">${escapeHtml(formatHexByte(sub.service))} ${escapeHtml(srvName)}</span></td>
+                <td><span class="small">${escapeHtml(formatHexByte(sub.command))} ${escapeHtml(cmdName)}</span></td>
+                <td>${intervalHtml}</td>
+                <td class="small text-secondary tabular-nums">${escapeHtml(lastRenewed)}</td>
+                <td class="text-end">${actionHtml}</td>
+            </tr>
         `;
-        tbody.appendChild(tr);
-    });
+    }).join("");
 }
 
-function sendUnsubscribe(nodeId, serviceId, commandId, listIdx) {
+function sendUnsubscribe(nodeId, serviceId, commandId) {
+    recordPendingUnsubscribe(0x02, nodeId, serviceId, commandId);
     postCommand({
         destination: nodeId,
         service: 0x00,
@@ -1880,10 +2035,8 @@ function sendUnsubscribe(nodeId, serviceId, commandId, listIdx) {
             target_command: commandId,
         },
     });
-    if (listIdx !== undefined) {
-        activeSubscriptions.splice(listIdx, 1);
-        renderSubscriptions();
-    }
+    trackedSubscriptions.delete(`2:${nodeId}:${serviceId}:${commandId}`);
+    renderSubscriptions();
 }
 
 // Parameter Configuration Actions
